@@ -99,8 +99,33 @@ def test_gemini_failure_automatically_falls_back_to_linear_svc(monkeypatch):
 
     assert outcome["provider"] == "linear_svc"
     assert outcome["result"] is fallback
-    assert outcome["fallback_reason"] == "Gemini request failed"
+    assert outcome["fallback_reason"].startswith("RuntimeError:")
     assert calls == {"question_id": "q1", "question": "Question text", "answer": "Synthetic answer"}
+
+
+def test_gemini_unavailable_response_automatically_falls_back(monkeypatch):
+    monkeypatch.setattr(
+        integration,
+        "run_gemini_assessment",
+        lambda *args, **kwargs: {
+            "available": False,
+            "status": "api_error",
+            "execution_http_status": 503,
+            "execution_error_type": "ServerError",
+            "execution_error_message": "The model is experiencing high demand.",
+        },
+    )
+    fallback = {"decision": "accept_correct"}
+    monkeypatch.setattr(integration, "run_linear_svc_fallback", lambda *args: fallback)
+
+    outcome = integration.run_gemini_with_fallback(
+        "q1", "Question text", "Synthetic answer", api_key="fake-key"
+    )
+
+    assert outcome["provider"] == "linear_svc"
+    assert outcome["result"] is fallback
+    assert "503" in outcome["fallback_reason"]
+    assert "high demand" in outcome["fallback_reason"]
 
 
 def test_student_dashboard_defaults_to_gemini_and_can_choose_linear_svc(monkeypatch, tmp_path):

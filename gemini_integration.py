@@ -171,7 +171,39 @@ def run_gemini_with_fallback(
     """Prefer Gemini for the research page and fall back to the active tutor model on failure."""
     try:
         result = run_gemini_assessment(question_id, student_answer, api_key=api_key, model=model)
-        return {"provider": "gemini", "result": result, "fallback_reason": None}
-    except Exception:
-        result = run_linear_svc_fallback(question_id, question, student_answer)
-        return {"provider": "linear_svc", "result": result, "fallback_reason": "Gemini request failed"}
+        if result.get("available") is True and result.get("status") == "completed":
+            return {"provider": "gemini", "result": result, "fallback_reason": None}
+        reason = _gemini_result_failure_reason(result)
+    except Exception as exc:
+        reason = f"{type(exc).__name__}: {_redact_api_key(str(exc), api_key)}"
+
+    fallback = run_linear_svc_fallback(question_id, question, student_answer)
+    return {"provider": "linear_svc", "result": fallback, "fallback_reason": reason}
+
+
+def _redact_api_key(message: str, api_key: str) -> str:
+    """Keep useful API diagnostics while removing the configured credential."""
+    import re
+
+    safe = str(message or "").replace("\n", " ").replace("\r", " ")
+    if api_key:
+        safe = safe.replace(api_key, "[REDACTED]")
+    safe = re.sub(r"(?i)(key=)[^&\s]+", r"\1[REDACTED]", safe)
+    safe = re.sub(r"AIza[0-9A-Za-z_\-]{20,}", "[REDACTED_KEY]", safe)
+    return safe[:240] or "Gemini request failed"
+
+
+def _gemini_result_failure_reason(result: dict[str, Any]) -> str:
+    """Summarize provider-returned failure metadata for the student UI."""
+    status = str(result.get("status") or "unavailable")
+    error_type = result.get("execution_error_type")
+    http_status = result.get("execution_http_status")
+    message = result.get("execution_error_message")
+    parts = [f"Gemini status: {status}"]
+    if http_status:
+        parts.append(f"HTTP {http_status}")
+    if message:
+        parts.append(_redact_api_key(str(message), ""))
+    elif error_type:
+        parts.append(str(error_type))
+    return ": ".join(parts)[:320]

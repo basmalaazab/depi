@@ -84,7 +84,8 @@ def render_gemini_student():
     result = saved["result"]
     if saved["provider"] == "linear_svc":
         st.subheader("LinearSVC result")
-        st.info("Gemini was unavailable, so the existing LinearSVC model checked this answer.")
+        reason = saved.get("fallback_reason") or "Gemini did not return a usable result"
+        st.info(f"Gemini was unavailable ({reason}), so the existing LinearSVC model checked this answer.")
         if result.get("review_reason"):
             st.metric("Model confidence", "Not reliable for this answer")
         else:
