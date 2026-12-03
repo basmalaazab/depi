@@ -197,9 +197,3 @@ Other key root files include `common.py` (shared text features), `decision_layer
 - Never commit AWS credentials, `.aws` files, `.streamlit/secrets.toml`, real student IDs, or access tokens.
 - The local dashboard's student ID is only a demo profile key, not authentication. The API uses IAM for callers but does not bind the supplied learner ID to an authenticated identity.
 - This repository currently has no `LICENSE` file. Confirm redistribution rights for the merged code, data, model artifacts, and upstream research snapshot before assigning a public license.
-
-## Credits and project brief
-
-This project follows the Adaptive Tutor AI technical brief for DEPI AWS Machine Learning. The merged research snapshot is kept under `research_v0_3/`, with its own data card, source review, provenance, and limitations; consult those files before reusing or redistributing that material.
-
-The research snapshot was merged from [mohamedreda78/Adaptive-Tutor-AI](https://github.com/mohamedreda78/Adaptive-Tutor-AI). No `LICENSE` file was present in that source checkout or in this repository when this README was prepared, so no open-source license is asserted here. Confirm the team's rights and attribution requirements before redistributing upstream material.
