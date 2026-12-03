@@ -16,6 +16,7 @@ QUESTION_PATH = DATA_ROOT / "questions.csv"
 RESPONSE_PATH = DATA_ROOT / "responses_master.csv"
 TAXONOMY_PATH = DATA_ROOT / "misconceptions.csv"
 CONTRACT_PATH = DATA_ROOT / "evidence_contracts_candidate_v0_1.json"
+GEMINI_503_FALLBACK_MODEL = "gemini-3.5-flash-lite"
 
 
 def _enabled(value: str | None) -> bool:
@@ -186,10 +187,33 @@ def run_gemini_with_fallback(
             synthetic_opt_in=synthetic_opt_in,
         )
         if result.get("available") is True and result.get("status") == "completed":
-            return {"provider": "gemini", "result": result, "fallback_reason": None}
+            return {"provider": "gemini", "result": result, "fallback_reason": None, "model_used": model}
         reason = _gemini_result_failure_reason(result)
     except Exception as exc:
         reason = f"{type(exc).__name__}: {_redact_api_key(str(exc), api_key)}"
+
+    if "503" in reason and model != GEMINI_503_FALLBACK_MODEL:
+        try:
+            alternate = run_gemini_assessment(
+                question_id,
+                student_answer,
+                api_key=api_key,
+                model=GEMINI_503_FALLBACK_MODEL,
+                synthetic_opt_in=synthetic_opt_in,
+            )
+            if alternate.get("available") is True and alternate.get("status") == "completed":
+                return {
+                    "provider": "gemini",
+                    "result": alternate,
+                    "fallback_reason": "Primary Gemini model returned 503; the alternate model succeeded.",
+                    "model_used": GEMINI_503_FALLBACK_MODEL,
+                }
+            reason = f"{reason}; alternate Gemini model: {_gemini_result_failure_reason(alternate)}"
+        except Exception as exc:
+            reason = (
+                f"{reason}; alternate Gemini model failed: "
+                f"{type(exc).__name__}: {_redact_api_key(str(exc), api_key)}"
+            )
 
     fallback = run_linear_svc_fallback(question_id, question, student_answer)
     return {"provider": "linear_svc", "result": fallback, "fallback_reason": reason}

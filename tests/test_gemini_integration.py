@@ -129,6 +129,36 @@ def test_gemini_unavailable_response_automatically_falls_back(monkeypatch):
     assert "high demand" in outcome["fallback_reason"]
 
 
+def test_gemini_503_tries_alternate_model_before_linear_svc(monkeypatch):
+    calls = []
+
+    def fake_assess(question_id, answer, *, api_key, model=None, synthetic_opt_in=False):
+        calls.append(model)
+        if model == "primary-model":
+            return {
+                "available": False,
+                "status": "api_error",
+                "execution_http_status": 503,
+                "execution_error_message": "high demand",
+            }
+        return {"available": True, "status": "completed", "correctness": "correct"}
+
+    monkeypatch.setattr(integration, "run_gemini_assessment", fake_assess)
+    monkeypatch.setattr(
+        integration,
+        "run_linear_svc_fallback",
+        lambda *args: (_ for _ in ()).throw(AssertionError("LinearSVC should not run if alternate Gemini succeeds")),
+    )
+
+    outcome = integration.run_gemini_with_fallback(
+        "q1", "Question", "Synthetic answer", api_key="fake-key", model="primary-model"
+    )
+
+    assert calls == ["primary-model", integration.GEMINI_503_FALLBACK_MODEL]
+    assert outcome["provider"] == "gemini"
+    assert outcome["model_used"] == integration.GEMINI_503_FALLBACK_MODEL
+
+
 def test_student_dashboard_defaults_to_gemini_and_can_choose_linear_svc(monkeypatch, tmp_path):
     from streamlit.testing.v1 import AppTest
 
@@ -159,11 +189,19 @@ def test_student_gemini_flow_falls_back_when_provider_is_disabled(monkeypatch, t
         assert kwargs["synthetic_opt_in"] is True
         return {
             "provider": "linear_svc",
-            "result": {"decision": "needs_review", "student_message": "Held for review."},
+            "result": {
+                "decision": "needs_review",
+                "student_message": "Held for review.",
+                "review_reason": "answer_not_recognized",
+                "confidence": 0.5,
+                "tau": 0.65,
+            },
             "fallback_reason": "Gemini request failed in test",
         }
 
-    monkeypatch.setattr(integration, "run_gemini_with_fallback", fake_gemini_fallback)
+    import app_pages.gemini_student as student_page
+
+    monkeypatch.setattr(student_page, "run_gemini_with_fallback", fake_gemini_fallback)
 
     get_engine.clear()
     app = AppTest.from_file(str(integration.ROOT / "streamlit_app.py"), default_timeout=30)

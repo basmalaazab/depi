@@ -14,7 +14,7 @@ An adaptive learning prototype for diagnosing machine-learning misconceptions, g
 - **Adaptive policy:** simple, explainable rules based on recorded evidence and the available question bank. This is not a validated knowledge-tracing model.
 - **AWS preparation:** a Lambda container/API template, DynamoDB adapters, and a custom SageMaker inference container and template.
 
-Gemini is optional; it requires its extra dependencies and a local API key. In the Student page, checking the synthetic/anonymized confirmation is the explicit opt-in. Non-UI integrations also require the synthetic-only environment flags. If Gemini is unavailable, the Student page automatically falls back to LinearSVC. The direct LinearSVC option remains available at all times. Bedrock hint support is also disabled by default; the demo uses static hints unless an operator explicitly enables the adapter.
+Gemini is optional; it requires its extra dependencies and a local API key. In the Student page, checking the synthetic/anonymized confirmation is the explicit opt-in. Non-UI integrations also require the synthetic-only environment flags. If the primary Gemini model returns 503, the app tries `gemini-3.5-flash-lite` once; if Gemini remains unavailable, it falls back to LinearSVC. The direct LinearSVC option remains available at all times. Bedrock hint support is also disabled by default; the demo uses static hints unless an operator explicitly enables the adapter.
 
 ## How the active demo works
 
@@ -96,7 +96,7 @@ If PowerShell says `python` is not recognized, install Python 3.11 with the PATH
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-The suite covers the active decision policy, Streamlit pages, review storage, adaptive rules, input guard, data intake validator, Gemini integration contracts and LinearSVC fallback (using a fake Gemini provider), Lambda handlers, DynamoDB behavior using Moto, and SageMaker request/response handling. The full suite was run after the Gemini fallback change: **126 passed**. The Gemini tests use a fake provider; they do not verify a live Google API key or live Gemini request.
+The suite covers the active decision policy, Streamlit pages, review storage, adaptive rules, input guard, data intake validator, Gemini integration contracts, model failover, and LinearSVC fallback (using a fake Gemini provider), Lambda handlers, DynamoDB behavior using Moto, and SageMaker request/response handling. The full suite was run after the Gemini failover change: **127 passed**. The Gemini tests use a fake provider; they do not verify a live Google API key or live Gemini request.
 
 ### Optional deep-learning benchmark
 

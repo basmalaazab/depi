@@ -64,10 +64,11 @@ def render_gemini_student():
             st.error("Confirm that the answer is synthetic/anonymized before continuing.")
         else:
             try:
-                outcome = run_gemini_with_fallback(
-                    selected_id, selected["question_text"], answer,
-                    api_key=api_key, model=model_name, synthetic_opt_in=True,
-                )
+                with st.spinner("Checking with Gemini; trying the alternate model if the first is busy..."):
+                    outcome = run_gemini_with_fallback(
+                        selected_id, selected["question_text"], answer,
+                        api_key=api_key, model=model_name, synthetic_opt_in=True,
+                    )
                 st.session_state["gemini_student_result"] = {
                     "question_id": selected_id,
                     "answer_digest": hashlib.sha256(answer.encode("utf-8")).hexdigest(),
@@ -103,6 +104,8 @@ def render_gemini_student():
 
     if result.get("available") is True and result.get("status") == "completed":
         st.subheader("Gemini feedback (research preview)")
+        if saved.get("fallback_reason"):
+            st.info(f"The primary model was busy; Gemini answered using {saved.get('model_used')}.")
         st.caption("Gemini confidence is uncalibrated and is not a grade.")
         st.metric("Correctness assessment", str(result.get("correctness", "unknown")).replace("_", " ").title())
         st.metric("Gemini self-estimated confidence", f"{float(result.get('confidence', 0.0)):.0%}")
