@@ -9,11 +9,12 @@ An adaptive learning prototype for diagnosing machine-learning misconceptions, g
 - **Student dashboard:** select a practice question or enter one, submit an answer, and see the existing model's prediction, confidence, hint, and next activity. An answer sent for review does not show a model diagnosis to the student.
 - **Teacher dashboard:** review low-confidence answers, choose a human final label, and save feedback linked to the learner's attempt.
 - **Dataset lab:** inspect the separate v0.3 synthetic research data without using it in the active model.
+- **Gemini research lab:** opt-in semantic assessment using the merged project's source analyzer and synthetic train-split questions. It does not replace LinearSVC, enter the teacher queue, or update learner mastery.
 - **Diagnostic model:** the existing scikit-learn 1.8.0 calibrated LinearSVC artifact and its confidence policy. The model has not been replaced or retrained as part of this merge.
 - **Adaptive policy:** simple, explainable rules based on recorded evidence and the available question bank. This is not a validated knowledge-tracing model.
 - **AWS preparation:** a Lambda container/API template, DynamoDB adapters, and a custom SageMaker inference container and template.
 
-This code does not use Gemini. Bedrock hint support is optional and disabled by default; the demo uses static hints unless an operator explicitly enables the adapter.
+Gemini is optional and disabled by default. The active student/teacher workflow still uses LinearSVC. The separate Gemini research page requires an explicit synthetic-data opt-in, a local API key, and the optional `requirements-gemini.txt` dependencies. Bedrock hint support is also disabled by default; the demo uses static hints unless an operator explicitly enables the adapter.
 
 ## How the active demo works
 
@@ -95,7 +96,7 @@ If PowerShell says `python` is not recognized, install Python 3.11 with the PATH
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-The suite covers the active decision policy, Streamlit pages, review storage, adaptive rules, input guard, data intake validator, Lambda handlers, DynamoDB behavior using Moto, and SageMaker request/response handling. The latest full run in the development environment passed **118 tests**; that run used Python 3.13.2 with the project's pinned Streamlit and scikit-learn versions. Re-run the suite in the target Python 3.11 environment before deployment.
+The suite covers the active decision policy, Streamlit pages, review storage, adaptive rules, input guard, data intake validator, Gemini integration contracts (using a fake provider), Lambda handlers, DynamoDB behavior using Moto, and SageMaker request/response handling. The full suite was run after the Gemini integration: **122 passed**. The Gemini tests use a fake provider; they do not verify a live Google API key or live Gemini request.
 
 ### Optional deep-learning benchmark
 
@@ -107,6 +108,47 @@ TensorFlow is intentionally excluded from the normal application/test installati
 ```
 
 This benchmark writes to `results/dl_benchmark.csv`; it does not change the active calibrated model.
+
+### Optional Gemini research lab
+
+This is the functional integration of the Gemini assessor retained from
+[mohamedreda78/Adaptive-Tutor-AI](https://github.com/mohamedreda78/Adaptive-Tutor-AI).
+It reuses the source project's Gemini semantic assessor and draft evidence
+contracts against its own synthetic question bank. It does not alter active
+LinearSVC predictions or mastery evidence. Gemini self-confidence is
+uncalibrated; misconception candidates remain pending human/SME review. The
+research dataset and contracts are synthetic drafts, not approved classroom
+content.
+
+Install the optional dependencies:
+
+```powershell
+python -m pip install -r requirements-gemini.txt
+```
+
+Create `.streamlit\secrets.toml` locally (it is ignored by Git and excluded
+from Docker build context):
+
+```toml
+GEMINI_API_KEY = "your-key"
+GEMINI_MODEL = "gemini-3.1-flash-lite"
+```
+
+In the same PowerShell window used to launch Streamlit, enable the source
+project's synthetic-only shadow mode and restart the app:
+
+```powershell
+$env:GEMINI_SHADOW_MODE = "true"
+$env:GEMINI_SYNTHETIC_DATA_ONLY = "true"
+python -m streamlit run streamlit_app.py
+```
+
+Open **Gemini research lab** in the sidebar. Use only synthetic or anonymized
+test answers; submitted text is sent to Google's Gemini API and is not saved by
+this page. These flags are an explicit operator assertion, not a privacy scan.
+The lab uses only source question training splits and does not use held-out
+questions for model evaluation. Automated tests use a fake provider, not a live
+Gemini API.
 
 ## Teacher-reviewed questions and response labels
 
@@ -153,7 +195,8 @@ See [AWS integration notes](AWS_INTEGRATION.md) and [AWS/SageMaker deployment st
 - a Python 3.11 Lambda container that bundles the existing model and keeps the decision policy in Lambda;
 - DynamoDB review and learner-history tables;
 - an optional SageMaker real-time endpoint that returns probabilities for the same model;
-- static hints by default; Bedrock remains disabled.
+- static hints by default; Bedrock remains disabled;
+- the separate opt-in Gemini research lab, which is not included in the current Lambda/SageMaker serving path.
 
 Current API routes:
 

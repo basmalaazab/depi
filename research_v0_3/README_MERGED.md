@@ -22,5 +22,7 @@ project remains pinned to scikit-learn 1.8.0 for its existing model. Do not load
 active environment or production path. Candidate usage should be isolated in a separately pinned environment after
 teacher review and a new question-held-out evaluation.
 
-The root `pytest.ini` intentionally runs only the active merged application's `tests/`. The copied research audit
-tests and backend candidates are source/reference material and are not an alternate application entry point.
+The root `pytest.ini` intentionally runs only the active merged application's `tests/`. The root app includes an
+opt-in Gemini Research Lab that reuses the source Gemini semantic assessor against synthetic training-split questions.
+Gemini remains separate from the active LinearSVC decision and mastery paths. Other copied research audit tests and
+backend candidates remain source/reference material rather than alternate application entry points.

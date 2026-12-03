@@ -3,6 +3,10 @@
 .test-deps/
 .streamlit157/
 .pandas23/
+.streamlit/secrets.toml
+.streamlit/secrets.toml.*
+.env
+.env.*
 **/__pycache__/
 **/.pytest_cache/
 Adaptive-Tutor-AI-Merged/
