@@ -103,7 +103,7 @@ def test_gemini_failure_automatically_falls_back_to_linear_svc(monkeypatch):
     assert calls == {"question_id": "q1", "question": "Question text", "answer": "Synthetic answer"}
 
 
-def test_gemini_lab_can_run_linear_svc_when_gemini_is_disabled(monkeypatch, tmp_path):
+def test_student_dashboard_defaults_to_gemini_and_can_choose_linear_svc(monkeypatch, tmp_path):
     from streamlit.testing.v1 import AppTest
 
     monkeypatch.setenv("ADAPTIVE_TUTOR_REVIEW_DB", str(tmp_path / "fallback_reviews.db"))
@@ -111,20 +111,31 @@ def test_gemini_lab_can_run_linear_svc_when_gemini_is_disabled(monkeypatch, tmp_
 
     get_engine.clear()
     app = AppTest.from_file(str(integration.ROOT / "streamlit_app.py"), default_timeout=30)
-    app.switch_page("app_pages/gemini_lab.py").run()
+    app.run()
     assert not app.exception
-    app.button(key="linear_svc_fallback").click().run()
+    assert app.radio(key="student_provider").value == "Gemini first (automatic LinearSVC fallback)"
+    app.radio(key="student_provider").set_value("LinearSVC directly").run()
     assert not app.exception
-    assert app.session_state["gemini_lab_result"]["provider"] == "linear_svc"
-    assert any("LinearSVC fallback result" in item.value for item in app.subheader)
-    assert not get_engine().reviews.list_pending()
+    assert app.text_area(key="student_question").label == "Question"
     get_engine.clear()
 
 
-def test_gemini_research_page_loads_with_provider_disabled():
+def test_student_gemini_flow_falls_back_when_provider_is_disabled(monkeypatch, tmp_path):
     from streamlit.testing.v1 import AppTest
 
+    monkeypatch.delenv("GEMINI_SHADOW_MODE", raising=False)
+    monkeypatch.delenv("GEMINI_SYNTHETIC_DATA_ONLY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setenv("ADAPTIVE_TUTOR_REVIEW_DB", str(tmp_path / "student_fallback_reviews.db"))
+    from demo_support import get_engine
+
+    get_engine.clear()
     app = AppTest.from_file(str(integration.ROOT / "streamlit_app.py"), default_timeout=30)
-    app.switch_page("app_pages/gemini_lab.py").run()
+    app.run()
     assert not app.exception
-    assert any("Gemini is off by default" in item.value for item in app.info)
+    app.checkbox(key="gemini_student_privacy_confirmed").set_value(True)
+    app.button(key="gemini_student_submit").click().run()
+    assert not app.exception
+    assert app.session_state["gemini_student_result"]["provider"] == "linear_svc"
+    assert not get_engine().reviews.list_pending()
+    get_engine.clear()

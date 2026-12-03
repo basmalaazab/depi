@@ -22,6 +22,7 @@ def test_student_dashboard_renders_with_project_model(monkeypatch, tmp_path):
     app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=30).run()
     assert not app.exception
     assert "Student dashboard" in [item.value for item in app.title]
+    app.radio(key="student_provider").set_value("LinearSVC directly").run()
     app.text_area(key="student_question").set_value("What is the purpose of max pooling?")
     app.text_area(key="student_answer").set_value(
         "It downsamples the feature map and keeps the strongest activations in each window."

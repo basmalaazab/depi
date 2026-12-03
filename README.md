@@ -9,12 +9,12 @@ An adaptive learning prototype for diagnosing machine-learning misconceptions, g
 - **Student dashboard:** select a practice question or enter one, submit an answer, and see the existing model's prediction, confidence, hint, and next activity. An answer sent for review does not show a model diagnosis to the student.
 - **Teacher dashboard:** review low-confidence answers, choose a human final label, and save feedback linked to the learner's attempt.
 - **Dataset lab:** inspect the separate v0.3 synthetic research data without using it in the active model.
-- **Gemini research lab:** opt-in semantic assessment using the merged project's source analyzer and synthetic train-split questions. It does not replace LinearSVC, enter the teacher queue, or update learner mastery.
+- **Student model choice:** Gemini is the default option on the Student page, with automatic LinearSVC fallback. Students can choose LinearSVC directly for the regular saved-answer workflow.
 - **Diagnostic model:** the existing scikit-learn 1.8.0 calibrated LinearSVC artifact and its confidence policy. The model has not been replaced or retrained as part of this merge.
 - **Adaptive policy:** simple, explainable rules based on recorded evidence and the available question bank. This is not a validated knowledge-tracing model.
 - **AWS preparation:** a Lambda container/API template, DynamoDB adapters, and a custom SageMaker inference container and template.
 
-Gemini is optional and disabled by default. The active student/teacher workflow still uses LinearSVC. The separate Gemini research page requires an explicit synthetic-data opt-in, a local API key, and the optional `requirements-gemini.txt` dependencies. Bedrock hint support is also disabled by default; the demo uses static hints unless an operator explicitly enables the adapter.
+Gemini is optional; it requires its extra dependencies, a local API key, and the explicit synthetic-only environment flags. If it is unavailable or disabled, the Student page automatically falls back to LinearSVC. The direct LinearSVC option remains available at all times. Bedrock hint support is also disabled by default; the demo uses static hints unless an operator explicitly enables the adapter.
 
 ## How the active demo works
 
@@ -86,7 +86,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m streamlit run streamlit_app.py
 ```
 
-Streamlit prints the local URL, normally `http://localhost:8501`. Use the navigation sidebar to switch between Student, Teacher, and Dataset lab pages. To stop the server, press `Ctrl+C` in that PowerShell window.
+Streamlit prints the local URL, normally `http://localhost:8501`. The sidebar has three pages: Student, Teacher, and Dataset lab. Gemini is an option inside Student, not a separate page. To stop the server, press `Ctrl+C` in that PowerShell window.
 
 If PowerShell says `python` is not recognized, install Python 3.11 with the PATH option enabled, then open a new PowerShell window. The project instructions do not require the optional `py` launcher.
 
@@ -109,7 +109,7 @@ TensorFlow is intentionally excluded from the normal application/test installati
 
 This benchmark writes to `results/dl_benchmark.csv`; it does not change the active calibrated model.
 
-### Optional Gemini research lab
+### Gemini option in the Student dashboard
 
 This is the functional integration of the Gemini assessor contributed with the
 companion project. It reuses that project's Gemini semantic assessor and draft evidence
@@ -142,12 +142,13 @@ $env:GEMINI_SYNTHETIC_DATA_ONLY = "true"
 python -m streamlit run streamlit_app.py
 ```
 
-Open **Gemini research lab** in the sidebar. Use only synthetic or anonymized
-test answers; submitted text is sent to Google's Gemini API and is not saved by
-this page. These flags are an explicit operator assertion, not a privacy scan.
-The lab uses only source question training splits and does not use held-out
-questions for model evaluation. Automated tests use a fake provider, not a live
-Gemini API.
+In the Student dashboard, Gemini is selected first by default. Use only
+synthetic or anonymized test answers; submitted text is sent to Google's Gemini
+API and is not saved. If Gemini is unavailable, the page automatically checks
+the answer with LinearSVC. Select **LinearSVC directly** at the top to use the
+normal student workflow, which records attempts and supports teacher review.
+The Gemini question list uses only the source training split. Automated tests
+use a fake provider, not a live Gemini API.
 
 ## Teacher-reviewed questions and response labels
 
@@ -195,7 +196,7 @@ See [AWS integration notes](AWS_INTEGRATION.md) and [AWS/SageMaker deployment st
 - DynamoDB review and learner-history tables;
 - an optional SageMaker real-time endpoint that returns probabilities for the same model;
 - static hints by default; Bedrock remains disabled;
-- the separate opt-in Gemini research lab, which is not included in the current Lambda/SageMaker serving path.
+- the Gemini student option, which is not included in the current Lambda/SageMaker serving path.
 
 Current API routes:
 

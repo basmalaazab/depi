@@ -13,6 +13,20 @@ from demo_support import (
 )
 
 st.title("Student dashboard")
+provider = st.radio(
+    "Choose how to check your answer",
+    ["Gemini first (automatic LinearSVC fallback)", "LinearSVC directly"],
+    index=0,
+    horizontal=True,
+    key="student_provider",
+)
+
+if provider == "Gemini first (automatic LinearSVC fallback)":
+    from app_pages.gemini_student import render_gemini_student
+
+    render_gemini_student()
+    st.stop()
+
 st.write("Enter a question and your answer to get feedback from the existing Adaptive Tutor model.")
 st.info(
     "The model was trained on English answers about these course concepts. A high confidence score does not prove "
