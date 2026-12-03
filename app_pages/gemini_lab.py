@@ -8,7 +8,8 @@ from gemini_integration import (
     get_gemini_model,
     gemini_mode_enabled,
     load_gemini_research_data,
-    run_gemini_assessment,
+    run_linear_svc_fallback,
+    run_gemini_with_fallback,
     sample_answer_for_question,
 )
 
@@ -72,33 +73,81 @@ with st.form("gemini_research_assessment_form"):
     )
     submitted = st.form_submit_button("Run Gemini research assessment", type="primary", disabled=not gemini_mode_enabled())
 
+fallback_clicked = st.button(
+    "Use LinearSVC instead",
+    key="linear_svc_fallback",
+    help="Run the existing tutor model without sending data to Gemini.",
+)
+
+
+def _save_linear_fallback(reason):
+    try:
+        fallback = run_linear_svc_fallback(selected_id, selected["question_text"], answer)
+        st.session_state["gemini_lab_result"] = {
+            "question_id": selected_id,
+            "answer_digest": hashlib.sha256(answer.encode("utf-8")).hexdigest(),
+            "provider": "linear_svc",
+            "fallback_reason": reason,
+            "result": fallback,
+        }
+        return True
+    except Exception as exc:
+        st.error(f"Gemini was unavailable and LinearSVC fallback also failed: {exc}")
+        return False
+
+
+import hashlib
+
 if submitted:
     if not confirmed:
         st.error("Confirm that the answer is synthetic/anonymized before sending it to Gemini.")
     elif not answer.strip():
         st.error("Enter a test answer first.")
     elif not api_key:
-        st.error("Gemini API key is missing. Add it to the local secrets file, then reload this page.")
+        st.warning("Gemini API key is missing; continuing with the existing LinearSVC model.")
+        _save_linear_fallback("Gemini API key is missing")
     else:
         try:
-            result = run_gemini_assessment(selected_id, answer, api_key=api_key, model=model_name)
-            import hashlib
-
+            outcome = run_gemini_with_fallback(
+                selected_id, selected["question_text"], answer, api_key=api_key, model=model_name
+            )
+            if outcome["provider"] == "linear_svc":
+                st.warning("Gemini is unavailable; continuing with the existing LinearSVC model.")
             st.session_state["gemini_lab_result"] = {
                 "question_id": selected_id,
                 "answer_digest": hashlib.sha256(answer.encode("utf-8")).hexdigest(),
-                "result": result,
+                **outcome,
             }
-        except (RuntimeError, ValueError, FileNotFoundError) as exc:
-            st.error(f"Gemini assessment was not completed: {exc}")
+        except Exception as exc:
+            st.error(f"Gemini and LinearSVC could not process this check: {exc}")
 
-import hashlib
+if fallback_clicked:
+    if not answer.strip():
+        st.error("Enter a test answer first.")
+    else:
+        _save_linear_fallback("LinearSVC selected directly")
 
 saved = st.session_state.get("gemini_lab_result")
 answer_digest = hashlib.sha256(answer.encode("utf-8")).hexdigest()
 if saved and saved.get("question_id") == selected_id and saved.get("answer_digest") == answer_digest:
     result = saved["result"]
-    if result.get("available") is True and result.get("status") == "completed":
+    if saved.get("provider") == "linear_svc":
+        st.subheader("LinearSVC fallback result")
+        st.caption(f"Used because: {saved['fallback_reason']}. This is the existing tutor model's decision.")
+        if result.get("review_reason"):
+            st.metric("LinearSVC confidence", "Not reliable for this answer")
+        else:
+            st.metric("LinearSVC confidence", f"{result['confidence']:.1%}")
+            st.caption(f"Decision threshold: {result['tau']:.0%}")
+        if result["decision"] == "accept_correct":
+            st.success("LinearSVC predicts that this answer is correct.")
+        elif result["decision"] == "misconception_hint":
+            st.warning(f"LinearSVC detected a possible misconception: {result['misconception'].replace('_', ' ')}.")
+            st.markdown("**Try this hint:** " + result["hint"])
+        else:
+            st.info(result["student_message"])
+        st.caption("This research fallback is not saved to student history or the teacher review queue.")
+    elif result.get("available") is True and result.get("status") == "completed":
         st.subheader("Gemini candidate assessment")
         left, right = st.columns(2)
         left.metric("Correctness assessment", str(result.get("correctness", "unknown")).replace("_", " ").title())

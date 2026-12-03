@@ -146,3 +146,32 @@ def run_gemini_assessment(question_id: str, student_answer: str, *, api_key: str
             os.environ.pop("GEMINI_MODEL", None)
         else:
             os.environ["GEMINI_MODEL"] = prior_model
+
+
+def run_linear_svc_fallback(question_id: str, question: str, student_answer: str) -> dict[str, Any]:
+    """Use the active LinearSVC policy without saving research checks or reviews."""
+    from demo_support import get_engine
+
+    return get_engine().decide(
+        answer=student_answer.strip(),
+        question_id=f"gemini-fallback-{question_id}",
+        question=question,
+        persist_review=False,
+    )
+
+
+def run_gemini_with_fallback(
+    question_id: str,
+    question: str,
+    student_answer: str,
+    *,
+    api_key: str,
+    model: str | None = None,
+) -> dict[str, Any]:
+    """Prefer Gemini for the research page and fall back to the active tutor model on failure."""
+    try:
+        result = run_gemini_assessment(question_id, student_answer, api_key=api_key, model=model)
+        return {"provider": "gemini", "result": result, "fallback_reason": None}
+    except Exception:
+        result = run_linear_svc_fallback(question_id, question, student_answer)
+        return {"provider": "linear_svc", "result": result, "fallback_reason": "Gemini request failed"}

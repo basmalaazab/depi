@@ -99,7 +99,8 @@ class DecisionEngine:
             return "answer_not_recognized"
         return None
 
-    def decide(self, answer: str, question_id: str, question: str | None = None, student_id: str | None = None) -> dict:
+    def decide(self, answer: str, question_id: str, question: str | None = None, student_id: str | None = None,
+               persist_review: bool = True) -> dict:
         if not str(question_id).strip():
             raise ValueError("question_id is required (needed for the review record)")
         proba = self.model.predict_proba([answer])
@@ -112,8 +113,10 @@ class DecisionEngine:
             # A confident class guess for an entirely unfamiliar string is not useful evidence.
             dec = REVIEW
         if dec == REVIEW:
-            rid = self.reviews.add(student_answer=answer, question_id=question_id, predicted_class=label,
-                                   confidence=conf, question=question, student_id=student_id)
+            rid = None
+            if persist_review:
+                rid = self.reviews.add(student_answer=answer, question_id=question_id, predicted_class=label,
+                                       confidence=conf, question=question, student_id=student_id)
             messages = {
                 "answer_not_recognized": (
                     "I couldn't match this response to the terms covered by the model. It has not been marked correct; "
@@ -124,7 +127,11 @@ class DecisionEngine:
                     "or ask your teacher to review it."
                 ),
             }
-            message = messages.get(review_reason, "Your answer was recorded and will be reviewed.")
+            default_message = (
+                "This check was not saved; the model withheld a diagnosis."
+                if not persist_review else "Your answer was recorded and will be reviewed."
+            )
+            message = default_message if not persist_review else messages.get(review_reason, default_message)
             return dict(decision=REVIEW, update_mastery=False, queue_for_human=True, review_id=rid,
                         student_message=message,
                         review_reason=review_reason, **base)

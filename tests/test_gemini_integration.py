@@ -60,6 +60,67 @@ def test_gemini_assessor_reuses_upstream_client(monkeypatch):
     assert os.environ.get("GEMINI_API_KEY") != "fake-test-key"
 
 
+def test_linear_svc_fallback_reuses_active_engine_without_persisting(monkeypatch):
+    import demo_support
+
+    calls = {}
+
+    class FakeEngine:
+        def decide(self, **kwargs):
+            calls.update(kwargs)
+            return {"decision": "accept_correct", "predicted": "correct"}
+
+    monkeypatch.setattr(demo_support, "get_engine", lambda: FakeEngine())
+    result = integration.run_linear_svc_fallback("q1", "Question text", "Synthetic answer")
+
+    assert result["decision"] == "accept_correct"
+    assert calls["answer"] == "Synthetic answer"
+    assert calls["question"] == "Question text"
+    assert calls["persist_review"] is False
+
+
+def test_gemini_failure_automatically_falls_back_to_linear_svc(monkeypatch):
+    monkeypatch.setattr(
+        integration,
+        "run_gemini_assessment",
+        lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("provider offline")),
+    )
+    fallback = {"decision": "needs_review", "predicted": "correct"}
+    calls = {}
+
+    def fake_fallback(question_id, question, student_answer):
+        calls.update(question_id=question_id, question=question, answer=student_answer)
+        return fallback
+
+    monkeypatch.setattr(integration, "run_linear_svc_fallback", fake_fallback)
+    outcome = integration.run_gemini_with_fallback(
+        "q1", "Question text", "Synthetic answer", api_key="fake-key", model="fake-model"
+    )
+
+    assert outcome["provider"] == "linear_svc"
+    assert outcome["result"] is fallback
+    assert outcome["fallback_reason"] == "Gemini request failed"
+    assert calls == {"question_id": "q1", "question": "Question text", "answer": "Synthetic answer"}
+
+
+def test_gemini_lab_can_run_linear_svc_when_gemini_is_disabled(monkeypatch, tmp_path):
+    from streamlit.testing.v1 import AppTest
+
+    monkeypatch.setenv("ADAPTIVE_TUTOR_REVIEW_DB", str(tmp_path / "fallback_reviews.db"))
+    from demo_support import get_engine
+
+    get_engine.clear()
+    app = AppTest.from_file(str(integration.ROOT / "streamlit_app.py"), default_timeout=30)
+    app.switch_page("app_pages/gemini_lab.py").run()
+    assert not app.exception
+    app.button(key="linear_svc_fallback").click().run()
+    assert not app.exception
+    assert app.session_state["gemini_lab_result"]["provider"] == "linear_svc"
+    assert any("LinearSVC fallback result" in item.value for item in app.subheader)
+    assert not get_engine().reviews.list_pending()
+    get_engine.clear()
+
+
 def test_gemini_research_page_loads_with_provider_disabled():
     from streamlit.testing.v1 import AppTest
 
