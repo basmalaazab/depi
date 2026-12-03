@@ -14,7 +14,7 @@ An adaptive learning prototype for diagnosing machine-learning misconceptions, g
 - **Adaptive policy:** simple, explainable rules based on recorded evidence and the available question bank. This is not a validated knowledge-tracing model.
 - **AWS preparation:** a Lambda container/API template, DynamoDB adapters, and a custom SageMaker inference container and template.
 
-Gemini is optional; it requires its extra dependencies, a local API key, and the explicit synthetic-only environment flags. If it is unavailable or disabled, the Student page automatically falls back to LinearSVC. The direct LinearSVC option remains available at all times. Bedrock hint support is also disabled by default; the demo uses static hints unless an operator explicitly enables the adapter.
+Gemini is optional; it requires its extra dependencies and a local API key. In the Student page, checking the synthetic/anonymized confirmation is the explicit opt-in. Non-UI integrations also require the synthetic-only environment flags. If Gemini is unavailable, the Student page automatically falls back to LinearSVC. The direct LinearSVC option remains available at all times. Bedrock hint support is also disabled by default; the demo uses static hints unless an operator explicitly enables the adapter.
 
 ## How the active demo works
 
@@ -133,16 +133,17 @@ GEMINI_API_KEY = "your-key"
 GEMINI_MODEL = "gemini-3.1-flash-lite"
 ```
 
-In the same PowerShell window used to launch Streamlit, enable the source
-project's synthetic-only shadow mode and restart the app:
+The Student page requires confirmation that the answer is synthetic or
+anonymized before it calls Gemini. If you call the integration outside the UI,
+enable the synthetic-only shadow flags in the same PowerShell window:
 
 ```powershell
 $env:GEMINI_SHADOW_MODE = "true"
 $env:GEMINI_SYNTHETIC_DATA_ONLY = "true"
-python -m streamlit run streamlit_app.py
 ```
 
-In the Student dashboard, Gemini is selected first by default. Use only
+Run Streamlit normally; the Student dashboard tries Gemini first by default.
+Use only
 synthetic or anonymized test answers; submitted text is sent to Google's Gemini
 API and is not saved. If Gemini is unavailable, the page automatically checks
 the answer with LinearSVC. Select **LinearSVC directly** at the top to use the

@@ -66,7 +66,7 @@ def render_gemini_student():
             try:
                 outcome = run_gemini_with_fallback(
                     selected_id, selected["question_text"], answer,
-                    api_key=api_key, model=model_name,
+                    api_key=api_key, model=model_name, synthetic_opt_in=True,
                 )
                 st.session_state["gemini_student_result"] = {
                     "question_id": selected_id,

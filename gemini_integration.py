@@ -98,9 +98,16 @@ def get_gemini_model() -> str:
     return model or os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite").strip()
 
 
-def run_gemini_assessment(question_id: str, student_answer: str, *, api_key: str, model: str | None = None) -> dict[str, Any]:
+def run_gemini_assessment(
+    question_id: str,
+    student_answer: str,
+    *,
+    api_key: str,
+    model: str | None = None,
+    synthetic_opt_in: bool = False,
+) -> dict[str, Any]:
     """Run the upstream assessor on a selected synthetic train-split question."""
-    if not gemini_mode_enabled():
+    if not gemini_mode_enabled() and not synthetic_opt_in:
         raise RuntimeError("Gemini research mode is disabled; enable both opt-in flags first")
     answer = str(student_answer or "").strip()
     if not answer:
@@ -167,10 +174,17 @@ def run_gemini_with_fallback(
     *,
     api_key: str,
     model: str | None = None,
+    synthetic_opt_in: bool = False,
 ) -> dict[str, Any]:
     """Prefer Gemini for the research page and fall back to the active tutor model on failure."""
     try:
-        result = run_gemini_assessment(question_id, student_answer, api_key=api_key, model=model)
+        result = run_gemini_assessment(
+            question_id,
+            student_answer,
+            api_key=api_key,
+            model=model,
+            synthetic_opt_in=synthetic_opt_in,
+        )
         if result.get("available") is True and result.get("status") == "completed":
             return {"provider": "gemini", "result": result, "fallback_reason": None}
         reason = _gemini_result_failure_reason(result)

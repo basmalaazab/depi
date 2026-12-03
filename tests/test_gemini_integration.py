@@ -28,8 +28,8 @@ def test_gemini_research_inputs_are_training_split_only_and_contracts_match():
 
 
 def test_gemini_assessor_reuses_upstream_client(monkeypatch):
-    monkeypatch.setenv("GEMINI_SHADOW_MODE", "true")
-    monkeypatch.setenv("GEMINI_SYNTHETIC_DATA_ONLY", "true")
+    monkeypatch.delenv("GEMINI_SHADOW_MODE", raising=False)
+    monkeypatch.delenv("GEMINI_SYNTHETIC_DATA_ONLY", raising=False)
     calls = {}
 
     class FakeAnalyzer:
@@ -49,7 +49,8 @@ def test_gemini_assessor_reuses_upstream_client(monkeypatch):
     question_id = integration.load_gemini_research_data()[0].iloc[0]["question_id"]
 
     result = integration.run_gemini_assessment(
-        question_id, "synthetic sample answer", api_key="fake-test-key", model="fake-model"
+        question_id, "synthetic sample answer", api_key="fake-test-key", model="fake-model",
+        synthetic_opt_in=True,
     )
 
     assert result["status"] == "completed"
@@ -153,6 +154,16 @@ def test_student_gemini_flow_falls_back_when_provider_is_disabled(monkeypatch, t
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.setenv("ADAPTIVE_TUTOR_REVIEW_DB", str(tmp_path / "student_fallback_reviews.db"))
     from demo_support import get_engine
+
+    def fake_gemini_fallback(*args, **kwargs):
+        assert kwargs["synthetic_opt_in"] is True
+        return {
+            "provider": "linear_svc",
+            "result": {"decision": "needs_review", "student_message": "Held for review."},
+            "fallback_reason": "Gemini request failed in test",
+        }
+
+    monkeypatch.setattr(integration, "run_gemini_with_fallback", fake_gemini_fallback)
 
     get_engine.clear()
     app = AppTest.from_file(str(integration.ROOT / "streamlit_app.py"), default_timeout=30)
