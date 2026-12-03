@@ -189,10 +189,6 @@ streamlit_app.py             Local Streamlit entry point
 Other key root files include `common.py` (shared text features), `decision_layer.py` (calibration and evaluation),
 `demo_support.py` (shared Streamlit services), `question_bank.py`, `aws_integration.py`, and
 `sagemaker_client.py`.
-
-## Privacy, credentials, and GitHub
-
-- `data/reviews.db` and Streamlit logs are local runtime data; they are excluded from the project ZIP and ignored by Git. Do not commit them or real learner records.
 - Teacher-reviewed question and answer intake files are ignored because they may contain protected, school-owned, or identifying material.
 - Never commit AWS credentials, `.aws` files, `.streamlit/secrets.toml`, real student IDs, or access tokens.
 - The local dashboard's student ID is only a demo profile key, not authentication. The API uses IAM for callers but does not bind the supplied learner ID to an authenticated identity.
