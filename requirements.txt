@@ -1,0 +1,10 @@
+pandas>=2,<3
+streamlit==1.57.0
+scikit-learn==1.8.0
+matplotlib
+joblib
+boto3        # DynamoDBReviewStore
+pytest       # tests
+moto         # tests: mocked DynamoDB
+flask        # SageMaker serving-contract tests
+waitress     # local SageMaker container entry point
