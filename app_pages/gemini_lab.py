@@ -14,7 +14,7 @@ from gemini_integration import (
 
 
 st.title("Gemini research lab")
-st.write("Experiment with Mohamed's Gemini semantic assessor alongside the existing tutor demo.")
+st.write("Experiment with the optional Gemini semantic assessor alongside the existing tutor demo.")
 st.warning(
     "Research prototype: the question bank, evidence contracts, and sample answers are synthetic drafts pending "
     "educator/SME review. Use only synthetic or anonymized test text. Submitting sends the selected question and "

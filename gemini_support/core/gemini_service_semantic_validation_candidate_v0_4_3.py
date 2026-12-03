@@ -1,5 +1,5 @@
-# Reused from https://github.com/mohamedreda78/Adaptive-Tutor-AI
-# Candidate v0.4.3; retained as an experimental provider, not production-approved.
+# Contributed with the companion project; candidate v0.4.3 is retained as an
+# experimental provider, not production-approved.
 from __future__ import annotations
 
 import json

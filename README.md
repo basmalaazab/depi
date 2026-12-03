@@ -111,9 +111,8 @@ This benchmark writes to `results/dl_benchmark.csv`; it does not change the acti
 
 ### Optional Gemini research lab
 
-This is the functional integration of the Gemini assessor retained from
-[mohamedreda78/Adaptive-Tutor-AI](https://github.com/mohamedreda78/Adaptive-Tutor-AI).
-It reuses the source project's Gemini semantic assessor and draft evidence
+This is the functional integration of the Gemini assessor contributed with the
+companion project. It reuses that project's Gemini semantic assessor and draft evidence
 contracts against its own synthetic question bank. It does not alter active
 LinearSVC predictions or mastery evidence. Gemini self-confidence is
 uncalibrated; misconception candidates remain pending human/SME review. The
