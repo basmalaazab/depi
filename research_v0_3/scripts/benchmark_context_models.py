@@ -27,6 +27,8 @@ from sklearn.svm import LinearSVC
 RESEARCH_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATA_DIR = RESEARCH_ROOT / "data" / "splits"
 DEFAULT_OUTPUT_DIR = RESEARCH_ROOT / "staging" / "context_benchmark"
+CANONICAL_TAXONOMY_PATH = RESEARCH_ROOT / "data" / "processed" / "misconceptions.csv"
+CANONICAL_LABEL_COLUMN = "misconception_id"
 SPLITS = {
     "train": "train.csv",
     "validation": "validation.csv",
@@ -72,6 +74,44 @@ def validate_required_columns(frame: pd.DataFrame, split_name: str = "split") ->
 
 def _nonempty_text(values: pd.Series) -> pd.Series:
     return values.fillna("").astype(str).str.strip()
+
+
+def load_canonical_labels(path: Path = CANONICAL_TAXONOMY_PATH) -> frozenset[str]:
+    """Load canonical misconception IDs from the v0.3 taxonomy source of truth."""
+    path = Path(path)
+    try:
+        taxonomy = pd.read_csv(path, encoding="utf-8-sig", keep_default_na=False)
+    except (OSError, pd.errors.EmptyDataError, pd.errors.ParserError) as exc:
+        raise ValueError(f"Could not load canonical misconception taxonomy at {path}: {exc}") from exc
+    if CANONICAL_LABEL_COLUMN not in taxonomy.columns:
+        raise ValueError(
+            f"Canonical misconception taxonomy at {path} is missing required column "
+            f"{CANONICAL_LABEL_COLUMN!r}"
+        )
+    labels = _nonempty_text(taxonomy[CANONICAL_LABEL_COLUMN]).tolist()
+    if not labels or any(not label for label in labels):
+        raise ValueError(f"Canonical misconception taxonomy at {path} contains empty IDs")
+    duplicates = sorted({label for label in labels if labels.count(label) > 1})
+    if duplicates:
+        raise ValueError(f"Canonical misconception taxonomy at {path} contains duplicate IDs: {duplicates}")
+    return frozenset(labels)
+
+
+def ensure_output_directory_is_empty(output_dir: Path) -> None:
+    """Reject existing benchmark artifacts before a run can write any output."""
+    output_dir = Path(output_dir)
+    if not output_dir.exists():
+        return
+    if not output_dir.is_dir():
+        raise FileExistsError(f"Benchmark output path is not a directory: {output_dir}")
+    try:
+        next(output_dir.iterdir())
+    except StopIteration:
+        return
+    raise FileExistsError(
+        f"Benchmark output directory is not empty: {output_dir}. "
+        "Choose a new or empty --output-dir; existing benchmark artifacts are never replaced."
+    )
 
 
 def validate_grouped_splits(raw_splits: Mapping[str, pd.DataFrame]) -> None:
@@ -134,6 +174,14 @@ def _diagnosis_candidates(frame: pd.DataFrame, split_name: str) -> tuple[pd.Data
         },
     }
     candidate_frame = frame.loc[candidates].copy().reset_index(drop=True)
+    student_answers = _nonempty_text(candidate_frame["student_answer"])
+    empty_answers = student_answers.eq("")
+    if empty_answers.any():
+        rows = (np.flatnonzero(empty_answers.to_numpy())[:5] + 2).tolist()
+        raise ValueError(
+            f"{split_name}.student_answer has {int(empty_answers.sum())} empty values on diagnosed labeled rows "
+            f"(CSV row examples: {rows}); provide the canonical answer text before benchmarking."
+        )
     for column in INPUTS.values():
         content = _nonempty_text(candidate_frame[column])
         bad = content.eq("")
@@ -144,6 +192,16 @@ def _diagnosis_candidates(frame: pd.DataFrame, split_name: str) -> tuple[pd.Data
                 f"(CSV row examples: {rows}); rebuild the input field instead of silently dropping responses."
             )
         candidate_frame[column] = content
+    answer_only = candidate_frame[INPUTS["answer_only"]]
+    mismatched_answers = answer_only.ne(student_answers)
+    if mismatched_answers.any():
+        rows = (np.flatnonzero(mismatched_answers.to_numpy())[:5] + 2).tolist()
+        raise ValueError(
+            f"{split_name}.input_answer_only does not match student_answer on "
+            f"{int(mismatched_answers.sum())} diagnosed labeled rows "
+            f"(CSV row examples: {rows}); rebuild input_answer_only from student_answer."
+        )
+    candidate_frame["student_answer"] = student_answers
     candidate_frame[LABEL_COLUMN] = labels.loc[candidates].to_numpy()
     return candidate_frame, audit
 
@@ -209,6 +267,16 @@ def prepare_evaluation_splits(
     for split_name in SPLITS:
         candidates[split_name], audits[split_name] = _diagnosis_candidates(
             raw_splits[split_name], split_name
+        )
+    canonical_labels = load_canonical_labels()
+    observed_labels = set().union(*(
+        set(_nonempty_text(frame[LABEL_COLUMN])) for frame in candidates.values()
+    ))
+    invalid_labels = sorted(observed_labels - canonical_labels)
+    if invalid_labels:
+        raise ValueError(
+            "Found unknown or placeholder primary_misconception_id values not present in the "
+            f"canonical taxonomy at {CANONICAL_TAXONOMY_PATH}: {invalid_labels}"
         )
     label_sets = {
         split_name: set(_nonempty_text(frame[LABEL_COLUMN]))
@@ -466,6 +534,7 @@ def _per_class_rows(results):
 
 def run_benchmark(data_dir=DEFAULT_DATA_DIR, output_dir=DEFAULT_OUTPUT_DIR, include_dl=False):
     data_dir, output_dir = Path(data_dir), Path(output_dir)
+    ensure_output_directory_is_empty(output_dir)
     raw_splits = {
         split_name: load_split(data_dir / filename)
         for split_name, filename in SPLITS.items()

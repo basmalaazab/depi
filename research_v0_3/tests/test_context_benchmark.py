@@ -10,6 +10,10 @@ sys.path.insert(0, str(SCRIPT_DIR))
 import benchmark_context_models as benchmark  # noqa: E402
 
 
+CANONICAL_LABELS = tuple(sorted(benchmark.load_canonical_labels()))
+LABEL_A, LABEL_B, TRAIN_ONLY, VALIDATION_ONLY, TEST_ONLY = CANONICAL_LABELS[:5]
+
+
 def row(question_id, label, student_id, *, status="diagnosed_single", prefix="answer"):
     text = f"{prefix} shared explanation {label.lower()}"
     return {
@@ -27,22 +31,22 @@ def row(question_id, label, student_id, *, status="diagnosed_single", prefix="an
 def split_fixture():
     return {
         "train": pd.DataFrame([
-            row("tr-a", "A", "tr-1", prefix="trainmarker"),
-            row("tr-a", "A", "tr-2", prefix="trainmarker"),
-            row("tr-b", "B", "tr-3", prefix="trainmarker"),
-            row("tr-b", "B", "tr-4", prefix="trainmarker"),
-            row("tr-c", "TRAIN_ONLY", "tr-5"),
+            row("tr-a", LABEL_A, "tr-1", prefix="trainmarker"),
+            row("tr-a", LABEL_A, "tr-2", prefix="trainmarker"),
+            row("tr-b", LABEL_B, "tr-3", prefix="trainmarker"),
+            row("tr-b", LABEL_B, "tr-4", prefix="trainmarker"),
+            row("tr-c", TRAIN_ONLY, "tr-5"),
             row("tr-meta", "", "tr-6", status="unclassified_error"),
         ]),
         "validation": pd.DataFrame([
-            row("va-a", "A", "va-1", prefix="validationmarker"),
-            row("va-b", "B", "va-2", prefix="validationmarker"),
-            row("va-d", "VALIDATION_ONLY", "va-3"),
+            row("va-a", LABEL_A, "va-1", prefix="validationmarker"),
+            row("va-b", LABEL_B, "va-2", prefix="validationmarker"),
+            row("va-d", VALIDATION_ONLY, "va-3"),
         ]),
         "test_unseen_questions": pd.DataFrame([
-            row("te-a", "A", "te-1", prefix="testmarker"),
-            row("te-b", "B", "te-2", prefix="testmarker"),
-            row("te-e", "TEST_ONLY", "te-3"),
+            row("te-a", LABEL_A, "te-1", prefix="testmarker"),
+            row("te-b", LABEL_B, "te-2", prefix="testmarker"),
+            row("te-e", TEST_ONLY, "te-3"),
         ]),
     }
 
@@ -50,29 +54,59 @@ def split_fixture():
 def test_shared_label_filtering_applies_one_set_to_every_split_and_reports_exclusions():
     filtered, labels, report = benchmark.prepare_evaluation_splits(split_fixture())
 
-    assert labels == ("A", "B")
+    assert labels == tuple(sorted((LABEL_A, LABEL_B)))
     for split in benchmark.SPLITS:
         assert set(filtered[split][benchmark.LABEL_COLUMN]) == set(labels)
-        assert report[split]["eligible_label_counts"] == {"A": 1 if split != "train" else 2,
-                                                          "B": 1 if split != "train" else 2}
+        assert report[split]["eligible_label_counts"] == {
+            LABEL_A: 1 if split != "train" else 2,
+            LABEL_B: 1 if split != "train" else 2,
+        }
     assert report["train"]["excluded_non_diagnosed_rows"] == 1
     assert report["train"]["excluded_shared_label_rows"] == 1
     assert report["train"]["excluded_total_rows"] == 2
-    assert report["train"]["excluded_shared_label_counts"] == {"TRAIN_ONLY": 1}
-    assert report["validation"]["excluded_shared_label_counts"] == {"VALIDATION_ONLY": 1}
-    assert report["test_unseen_questions"]["excluded_shared_label_counts"] == {"TEST_ONLY": 1}
+    assert report["train"]["excluded_shared_label_counts"] == {TRAIN_ONLY: 1}
+    assert report["validation"]["excluded_shared_label_counts"] == {VALIDATION_ONLY: 1}
+    assert report["test_unseen_questions"]["excluded_shared_label_counts"] == {TEST_ONLY: 1}
 
 
 def test_labels_present_in_only_one_split_are_excluded_from_all_splits():
     filtered, labels, report = benchmark.prepare_evaluation_splits(split_fixture())
 
-    assert "TRAIN_ONLY" not in labels
-    assert "VALIDATION_ONLY" not in labels
-    assert "TEST_ONLY" not in labels
-    assert all("TRAIN_ONLY" not in set(f[benchmark.LABEL_COLUMN]) for f in filtered.values())
-    assert report["train"]["excluded_shared_labels"] == ["TRAIN_ONLY"]
-    assert report["validation"]["excluded_shared_labels"] == ["VALIDATION_ONLY"]
-    assert report["test_unseen_questions"]["excluded_shared_labels"] == ["TEST_ONLY"]
+    assert TRAIN_ONLY not in labels
+    assert VALIDATION_ONLY not in labels
+    assert TEST_ONLY not in labels
+    assert all(TRAIN_ONLY not in set(f[benchmark.LABEL_COLUMN]) for f in filtered.values())
+    assert report["train"]["excluded_shared_labels"] == [TRAIN_ONLY]
+    assert report["validation"]["excluded_shared_labels"] == [VALIDATION_ONLY]
+    assert report["test_unseen_questions"]["excluded_shared_labels"] == [TEST_ONLY]
+
+
+def test_existing_diagnosis_labels_are_members_of_the_canonical_taxonomy():
+    filtered, labels, _ = benchmark.prepare_evaluation_splits(split_fixture())
+
+    assert set(labels) <= benchmark.load_canonical_labels()
+    assert all(set(frame[benchmark.LABEL_COLUMN]) <= benchmark.load_canonical_labels()
+               for frame in filtered.values())
+
+
+def test_unknown_label_is_rejected_even_when_shared_by_all_splits():
+    splits = split_fixture()
+    for frame in splits.values():
+        frame.loc[frame[benchmark.LABEL_COLUMN].eq(LABEL_A), benchmark.LABEL_COLUMN] = "NOT_IN_TAXONOMY"
+
+    with pytest.raises(ValueError, match="unknown or placeholder.*NOT_IN_TAXONOMY"):
+        benchmark.prepare_evaluation_splits(splits)
+
+
+@pytest.mark.parametrize("placeholder", ["unknown", "TBD", "placeholder", "nan"])
+def test_placeholder_labels_are_rejected(placeholder):
+    splits = split_fixture()
+    for frame in splits.values():
+        frame.loc[frame[benchmark.LABEL_COLUMN].eq(LABEL_A), benchmark.LABEL_COLUMN] = placeholder
+
+    with pytest.raises(ValueError, match="unknown or placeholder") as error:
+        benchmark.prepare_evaluation_splits(splits)
+    assert placeholder in str(error.value)
 
 
 def test_missing_input_columns_are_reported_clearly():
@@ -96,22 +130,43 @@ def test_missing_core_required_column_is_reported():
         benchmark.prepare_evaluation_splits(splits)
 
 
+def test_missing_student_answer_column_is_reported():
+    splits = split_fixture()
+    del splits["train"]["student_answer"]
+    with pytest.raises(ValueError, match="train is missing required columns.*student_answer"):
+        benchmark.prepare_evaluation_splits(splits)
+
+
+def test_empty_student_answer_is_rejected():
+    splits = split_fixture()
+    splits["validation"].loc[0, "student_answer"] = "  "
+    with pytest.raises(ValueError, match=r"validation\.student_answer has 1 empty values"):
+        benchmark.prepare_evaluation_splits(splits)
+
+
+def test_mismatched_answer_only_input_is_rejected():
+    splits = split_fixture()
+    splits["test_unseen_questions"].loc[0, "input_answer_only"] = "different answer text"
+    with pytest.raises(ValueError, match=r"test_unseen_questions\.input_answer_only does not match student_answer on 1"):
+        benchmark.prepare_evaluation_splits(splits)
+
+
 def test_insufficient_shared_classes_fails_with_per_split_label_context():
     splits = split_fixture()
     for name, frame in splits.items():
-        frame.loc[frame[benchmark.LABEL_COLUMN].eq("B"), benchmark.LABEL_COLUMN] = "A"
+        frame.loc[frame[benchmark.LABEL_COLUMN].eq(LABEL_B), benchmark.LABEL_COLUMN] = LABEL_A
     with pytest.raises(ValueError, match="Need at least 2 labels present.*Per-split candidate labels"):
         benchmark.prepare_evaluation_splits(splits)
 
 
 def test_shared_label_filter_that_empties_a_split_fails_clearly():
     candidates = {
-        "train": pd.DataFrame([row("tr", "A", "1"), row("tr2", "B", "2")]),
+        "train": pd.DataFrame([row("tr", LABEL_A, "1"), row("tr2", LABEL_B, "2")]),
         "validation": pd.DataFrame([row("va", "OTHER", "3")]),
-        "test_unseen_questions": pd.DataFrame([row("te", "A", "4")]),
+        "test_unseen_questions": pd.DataFrame([row("te", LABEL_A, "4")]),
     }
     with pytest.raises(ValueError, match="validation is empty after filtering to eligible labels"):
-        benchmark.filter_splits_to_labels(candidates, ["A", "B"])
+        benchmark.filter_splits_to_labels(candidates, [LABEL_A, LABEL_B])
 
 
 def test_question_group_overlap_is_rejected_before_label_filtering():
@@ -168,11 +223,25 @@ def test_metrics_reject_unexpected_labels_and_missing_class_support():
 def test_text_pipeline_fits_vocabulary_on_training_text_only():
     pipeline = benchmark.model_factories()["LinearSVC"]()
     train = ["trainmarker shared token", "trainmarker shared token", "another shared token", "another shared token"]
-    labels = ["A", "A", "B", "B"]
+    labels = [LABEL_A, LABEL_A, LABEL_B, LABEL_B]
     pipeline.fit(train, labels)
 
     vocabulary = pipeline.named_steps["tfidf"].transformer_list[0][1].vocabulary_
     assert "trainmarker" in vocabulary
     assert "validationmarker" not in vocabulary
     assert "testmarker" not in vocabulary
+
+
+def test_run_benchmark_refuses_nonempty_output_without_changing_existing_files(tmp_path):
+    output_dir = tmp_path / "existing-benchmark"
+    output_dir.mkdir()
+    existing = output_dir / "context_benchmark.json"
+    existing.write_bytes(b"preserve these prior results\x00\xff")
+    before = existing.read_bytes()
+
+    with pytest.raises(FileExistsError, match="Benchmark output directory is not empty"):
+        benchmark.run_benchmark(data_dir=tmp_path / "missing-input", output_dir=output_dir)
+
+    assert existing.read_bytes() == before
+    assert sorted(path.name for path in output_dir.iterdir()) == ["context_benchmark.json"]
 
