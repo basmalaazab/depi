@@ -129,6 +129,50 @@ def test_gemini_unavailable_response_automatically_falls_back(monkeypatch):
     assert "high demand" in outcome["fallback_reason"]
 
 
+def test_missing_gemini_key_uses_linear_svc_fallback(monkeypatch):
+    fallback = {"decision": "needs_review", "student_message": "uncertain", "confidence": 0.4}
+    calls = []
+    monkeypatch.setattr(integration, "run_linear_svc_fallback", lambda *args: calls.append(args) or fallback)
+    question_id = integration.load_gemini_research_data()[0].iloc[0]["question_id"]
+
+    outcome = integration.run_gemini_with_fallback(
+        question_id, "Question text", "Synthetic answer", api_key="", model="fake-model",
+        synthetic_opt_in=True,
+    )
+
+    assert outcome["provider"] == "linear_svc"
+    assert outcome["result"] is fallback
+    assert "API key is required" in outcome["fallback_reason"]
+    assert calls == [(question_id, "Question text", "Synthetic answer")]
+
+
+def test_linear_svc_fallback_withholds_below_threshold_without_saving(monkeypatch, tmp_path):
+    import numpy as np
+    from adaptive_engine import DecisionEngine
+    from review_store import SQLiteReviewStore
+
+    class LowConfidenceModel:
+        def predict_proba(self, answers):
+            return np.tile([0.55, 0.45], (len(answers), 1))
+
+    store = SQLiteReviewStore(tmp_path / "fallback_review.db", ["correct", "k_effect_knn"])
+    engine = DecisionEngine(
+        model=LowConfidenceModel(),
+        cfg={"tau": 0.65, "class_taus": {}, "classes": ["correct", "k_effect_knn"]},
+        review_store=store,
+    )
+    import demo_support
+    monkeypatch.setattr(demo_support, "get_engine", lambda: engine)
+
+    result = integration.run_linear_svc_fallback("q1", "Question text", "Synthetic answer")
+
+    assert result["confidence"] < result["tau"]
+    assert result["decision"] == "needs_review"
+    assert result["student_message"]
+    assert result["review_id"] is None
+    assert store.list_all() == []
+
+
 def test_gemini_503_tries_alternate_model_before_linear_svc(monkeypatch):
     calls = []
 
@@ -213,3 +257,37 @@ def test_student_gemini_flow_falls_back_when_provider_is_disabled(monkeypatch, t
     assert app.session_state["gemini_student_result"]["provider"] == "linear_svc"
     assert not get_engine().reviews.list_pending()
     get_engine.clear()
+
+
+def test_gemini_fallback_withheld_result_explains_uncertainty_and_hides_guess(monkeypatch, tmp_path):
+    from streamlit.testing.v1 import AppTest
+
+    monkeypatch.setenv("ADAPTIVE_TUTOR_REVIEW_DB", str(tmp_path / "research_withheld.db"))
+    outcome = {
+        "provider": "linear_svc",
+        "fallback_reason": "Gemini API key is not configured",
+        "result": {
+            "decision": "needs_review", "predicted": "correct", "confidence": 0.51, "tau": 0.65,
+            "student_message": "The model is uncertain. This response has not been judged right or wrong. This research check was not saved.",
+        },
+    }
+    import app_pages.gemini_student as student_page
+    from demo_support import get_engine, get_learner_store
+
+    monkeypatch.setattr(student_page, "run_gemini_with_fallback", lambda *args, **kwargs: outcome)
+    get_engine.clear()
+    get_learner_store.clear()
+    app = AppTest.from_file(str(integration.ROOT / "streamlit_app.py"), default_timeout=30).run()
+    app.checkbox(key="gemini_student_privacy_confirmed").set_value(True)
+    app.button(key="gemini_student_submit").click().run()
+
+    assert not app.exception
+    rendered = " ".join([item.value for item in app.info] + [item.value for item in app.caption])
+    assert "not been judged right or wrong" in rendered
+    assert any(item.label == "Model confidence" and item.value == "51.0%" for item in app.metric)
+    assert not any("predicts that your answer is correct" in item.value.lower() for item in app.success)
+    assert not any("possible misconception" in item.value.lower() for item in app.warning)
+    assert not get_engine().reviews.list_pending()
+    assert get_learner_store().list_for_student("student-01") == []
+    get_engine.clear()
+    get_learner_store.clear()

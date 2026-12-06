@@ -25,6 +25,15 @@ def test_bedrock_hint_adapter_uses_fallback_for_invalid_output():
     assert provider.generate_hint("topic", "question", "answer", "Teacher hint") == "Teacher hint"
 
 
+def test_bedrock_hint_adapter_uses_fallback_when_provider_fails():
+    class UnavailableClient:
+        def converse(self, **kwargs):
+            raise RuntimeError("Bedrock unavailable")
+
+    provider = BedrockHintProvider(UnavailableClient(), "test-model")
+    assert provider.generate_hint("topic", "question", "answer", "Teacher hint") == "Teacher hint"
+
+
 def test_aws_integrations_are_disabled_by_default(monkeypatch, tmp_path):
     monkeypatch.delenv("ADAPTIVE_TUTOR_ENABLE_BEDROCK", raising=False)
     monkeypatch.delenv("ADAPTIVE_TUTOR_REVIEW_BACKEND", raising=False)

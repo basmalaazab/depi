@@ -37,6 +37,29 @@ def test_student_dashboard_renders_with_project_model(monkeypatch, tmp_path):
     get_learner_store.clear()
 
 
+def test_linear_svc_direct_withheld_answer_is_saved_for_teacher_review(monkeypatch, tmp_path):
+    monkeypatch.setenv("ADAPTIVE_TUTOR_REVIEW_DB", str(tmp_path / "student_withheld.db"))
+    from demo_support import get_engine, get_learner_store
+
+    get_engine.clear()
+    get_learner_store.clear()
+    app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=30).run()
+    app.radio(key="student_provider").set_value("LinearSVC directly").run()
+    app.text_area(key="student_question").set_value("What is the purpose of max pooling?")
+    app.text_area(key="student_answer").set_value("I am not sure.")
+    app.button(key="submit_answer").click().run()
+
+    assert not app.exception
+    assert "not been judged right or wrong" in " ".join(item.value for item in app.info)
+    attempts = get_learner_store().list_for_student("student-01")
+    assert len(attempts) == 1
+    assert attempts[0]["decision"] == "needs_review"
+    assert attempts[0]["review_id"]
+    assert len(get_engine().reviews.list_pending()) == 1
+    get_engine.clear()
+    get_learner_store.clear()
+
+
 def test_teacher_dashboard_renders_project_metrics_and_queue(monkeypatch, tmp_path):
     monkeypatch.setenv("ADAPTIVE_TUTOR_REVIEW_DB", str(tmp_path / "teacher_reviews.db"))
     monkeypatch.setenv("ADAPTIVE_TUTOR_GENERATED_QUESTION_DB", str(tmp_path / "generated_questions.db"))

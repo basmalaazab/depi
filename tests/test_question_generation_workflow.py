@@ -132,6 +132,37 @@ def test_semantic_warning_stays_pending_until_teacher_decision(tmp_path):
         store.resolve(result["candidate_id"], "approved", "")
 
 
+def test_semantic_provider_failure_keeps_valid_draft_pending_for_teacher(tmp_path):
+    class SemanticFailureProvider(FakeProvider):
+        def semantic_review(self, candidate, reference_items):
+            raise RuntimeError("semantic provider unavailable")
+
+    store = GeneratedQuestionStore(tmp_path / "generated.db")
+    service = QuestionGenerationService(SemanticFailureProvider(), store, bank())
+
+    result = service.generate("CNN", "written", 2)
+
+    assert result["saved"] is True
+    assert result["validation"]["validation_status"] == "semantic_check_unavailable_human_review_required"
+    assert result["validation"]["approval_status"] == "pending_teacher_review"
+    assert len(store.list_by_status("pending_teacher_review")) == 1
+    assert result["payload"]["question_id"] not in {item["question_id"] for item in bank().questions()}
+
+
+def test_generation_provider_failure_does_not_save_a_candidate(tmp_path):
+    class GenerationFailureProvider(FakeProvider):
+        def generate(self, *args, **kwargs):
+            raise RuntimeError("generation provider unavailable")
+
+    store = GeneratedQuestionStore(tmp_path / "generated.db")
+    service = QuestionGenerationService(GenerationFailureProvider(), store, bank())
+
+    with pytest.raises(RuntimeError, match="generation provider unavailable"):
+        service.generate("CNN", "written", 2)
+
+    assert store.list_by_status() == []
+
+
 def test_candidate_cannot_be_approved_without_reviewer_or_after_resolution(tmp_path):
     store = GeneratedQuestionStore(tmp_path / "generated.db")
     service = QuestionGenerationService(FakeProvider(), store, bank())
