@@ -1,268 +1,192 @@
 # Adaptive Tutor AI
 
-An adaptive learning prototype for diagnosing machine-learning misconceptions, giving cautious feedback, and choosing follow-up practice. The repository contains a local Streamlit demo, the current calibrated LinearSVC model, an explainable rule-based adaptive layer, an optional Lambda/DynamoDB API scaffold, and a separately preserved synthetic research dataset.
+Adaptive Tutor AI is a local learning prototype for machine-learning concepts. It classifies written answers with a calibrated LinearSVC model, withholds low-confidence diagnoses for teacher review, and selects follow-up practice from recorded learning evidence.
 
-> **Project status:** The local demo and test suite are implemented. AWS/SageMaker files are deployment preparation only: no AWS resources have been deployed, and the current Streamlit app is not connected to the AWS API. Read [AWS and SageMaker deployment notes](AWS_SAGEMAKER_DEPLOYMENT.md) and [AWS integration notes](AWS_INTEGRATION.md) before using those files.
+> **Status:** The Streamlit application, local SQLite workflows, offline model artifacts, and automated tests are available. The AWS/SageMaker files are deployment scaffolding only. No AWS stack, SageMaker endpoint, Gemini request, or Bedrock request is claimed as live-verified here.
 
-## What is included
+## Contents
 
-- **Student dashboard:** select a practice question or enter one, submit an answer, and see the existing model's prediction, confidence, hint, and next activity. An answer sent for review does not show a model diagnosis to the student.
-- **Teacher dashboard:** review low-confidence answers, choose a human final label, and save feedback linked to the learner's attempt.
-- **Dataset lab:** inspect the separate v0.3 synthetic research data without using it in the active model.
-- **Student model choice:** Gemini is the default option on the Student page, with automatic LinearSVC fallback. Students can choose LinearSVC directly for the regular saved-answer workflow.
-- **Diagnostic model:** the existing scikit-learn 1.8.0 calibrated LinearSVC artifact and its confidence policy. The model has not been replaced or retrained as part of this merge.
-- **Adaptive policy:** simple, explainable rules based on recorded evidence and the available question bank. This is not a validated knowledge-tracing model.
-- **AWS preparation:** a Lambda container/API template, DynamoDB adapters, and a custom SageMaker inference container and template.
+- [What the application does](#what-the-application-does)
+- [Problem and motivation](#problem-and-motivation)
+- [How a student answer is handled](#how-a-student-answer-is-handled)
+- [System architecture](#system-architecture)
+- [Technology stack](#technology-stack)
+- [Models and evaluation](#models-and-evaluation)
+- [Dataset](#dataset)
+- [Question generation and review](#question-generation-and-review)
+- [Run locally](#run-locally)
+- [Optional integrations](#optional-integrations)
+- [Future improvements](#future-improvements)
+- [Limitations and deployment status](#limitations-and-deployment-status)
+- [Project structure](#project-structure)
+- [Final project deliverables](#final-project-deliverables)
+- [Acknowledgments and licensing](#acknowledgments-and-licensing)
 
-Gemini is optional; it requires its extra dependencies and a local API key. In the Student page, checking the synthetic/anonymized confirmation is the explicit opt-in. Non-UI integrations also require the synthetic-only environment flags. If the primary Gemini model returns 503, the app tries `gemini-3.5-flash-lite` once; if Gemini remains unavailable, it falls back to LinearSVC. The direct LinearSVC option remains available at all times. Bedrock hint support is also disabled by default; the demo uses static hints unless an operator explicitly enables the adapter.
+## What the application does
 
-## How the active demo works
+- **Student dashboard:** choose a bank question or enter a prompt, submit a written answer, receive a cautious decision and a next activity. An uncertain answer is not shown as a confirmed diagnosis.
+- **Teacher dashboard:** review uncertain answers, select a human label, save feedback, inspect the offline evaluation summary, and optionally author questions for review.
+- **Dataset lab:** inspect a separate procedural synthetic research corpus and its split, label, and provenance summaries. This corpus does not feed live student predictions.
+- **Adaptive practice:** update a simple per-concept evidence score from accepted answers, confident misconception hints, and teacher labels. The explainable policy uses the current evidence and question bank to recommend practice.
+- **Research checks:** an opt-in Gemini preview is separated from the normal saved student workflow. The direct LinearSVC mode uses local persistence and the teacher queue.
 
-1. The student chooses a question from the current question bank or writes a custom question, then submits an answer.
-2. The question and answer are saved to the learner history. **The currently deployed classifier receives answer text only**; the question-aware training scripts are research candidates and are not promoted to the live inference path.
-3. A vocabulary and explicit-uncertainty guard sends obvious out-of-domain or uncertain answers to review. This is a limited input check, not a semantic check that the answer addresses the question.
-4. The calibrated model and fixed threshold policy return one of three outcomes:
-   - `accept_correct`: confident prediction that the answer is correct;
-   - `misconception_hint`: confident prediction of one of the listed misconceptions, with a static hint;
-   - `needs_review`: the model withholds diagnosis and stores the answer for a teacher.
-5. Automatic accepted answers add positive mastery evidence; automatic misconception hints add negative evidence. A pending review does not change mastery. A teacher's saved label is used after review; it does not retrain the classifier.
-6. The rule-based adaptive policy selects practice from the current bank. The existing question IDs are not teacher-rated for difficulty, so the app does not claim easier/harder activities from those ratings.
+This is a course project demo, not an authenticated classroom service.
 
-The confidence threshold is `0.65` in `results/threshold.json`; the same file lists the ten output classes. Do not edit the threshold or model files independently without rerunning the documented evaluation pipeline.
+## Problem and motivation
 
-## Current implementation versus the project brief
+A binary correct/incorrect score does not explain why a learner may be confused. Written responses can also be incomplete or ambiguous, so forcing every answer into a confident diagnosis can give misleading feedback. This prototype uses a confidence threshold and teacher review to make uncertainty visible, then uses recorded evidence to suggest another practice activity. Its evaluation is limited to project-authored/curated data; classroom effectiveness has not been established.
 
-The project PDF describes a larger target system. This repository is a working prototype, and the table below distinguishes implemented features from future work.
+## How a student answer is handled
 
-| Project area | Current state |
-|---|---|
-| Student experience | Local Streamlit student page, current question bank, prediction feedback, and attempt history. No account login. |
-| Misconception diagnosis | Existing 10-class calibrated LinearSVC; answer text only. It does not consume question context, topic metadata, or interaction-history features. |
-| Teacher review | Local review queue for `needs_review`; teacher can label and leave feedback. The page has no authentication. |
-| Learner model | Simple evidence score and rule-based next-activity selection; not a validated mastery measurement. |
-| Question bank | 18 existing prompts over 8 concepts; reviewed difficulty metadata is not currently available for this bank. |
-| Model comparison | Classical ML and optional DL benchmark scripts are included. The active demo still uses the saved LinearSVC artifact. |
-| Bedrock and generated content | Bedrock hints are optional and off by default; responses receive basic format checks and fall back to static hints on provider failure or invalid output, but are not semantically safety-validated. Opt-in written/MCQ question drafts receive deterministic structural checks and an optional semantic review, stay out of the student bank pending teacher approval, and are revalidated when approved. MCQ answer keys must match their selected options. No separate generated-explanation workflow or live Bedrock verification is included. |
-| AWS backend | Three IAM-protected API routes, Lambda container, DynamoDB templates, and optional SageMaker scoring are prepared. They have not been deployed or live-tested. |
-| Full proposed API | The PDF's student/profile, next-question, attempt, diagnosis, intervention, and progress endpoints are not all present. Current API routes are listed below. |
-| AWS data/analytics services | S3 upload is a deployment step using an existing bucket. Glue and Athena integration are not implemented. |
-| Evaluation | Offline held-out model metrics are available. Live classroom accuracy, mastery improvement, latency under load, A/B tests, and a fresh student-held-out evaluation are not available. |
+1. The student selects a bank question or enters a custom question and submits an answer.
+2. The local input guard checks explicit uncertainty and a limited set of out-of-domain vocabulary signals. It does not prove that an answer addresses the question.
+3. The saved calibrated LinearSVC pipeline receives the **answer text only**. Question-aware models remain research candidates and are not connected to production prediction.
+4. The confidence decision layer uses the saved global threshold (0.65) and returns one of three outcomes:
+   - accept_correct: confident prediction of the correct class;
+   - misconception_hint: confident prediction of a listed misconception, with a static hint;
+   - needs_review: the predicted class is withheld from the student and the answer enters the teacher queue.
+5. Attempts are stored in local SQLite. Automatic accepts add positive mastery evidence; automatic misconception hints add negative evidence; pending review does not update mastery. A teacher label becomes evidence only after resolution.
+6. The adaptive policy selects another activity from the available bank. It can target repeated misconceptions and use teacher-reviewed difficulty metadata when available. Existing prompts have no reviewed difficulty ratings, so the demo does not infer difficulty from question numbering.
 
-## Data and evaluation
+The three-outcome policy, model, and threshold are kept as checked-in artifacts. Do not edit them independently of the documented evaluation process.
 
-### Active model data
+## System architecture
 
-`data/misconceptions.csv` contains **696 rows**, 8 concepts, 10 labels (the `correct` class plus nine misconception labels), and 270 `base_id` groups. The `source` column contains `handwritten`, `generated_reviewed`, and `augmented` records. Those provenance values do not by themselves establish that the rows are genuine classroom submissions; do not describe these metrics as validated real-student performance.
+The diagram shows the implemented data flow. Dashed components are separate research or optional paths; AWS resources have not been deployed.
 
-The active question bank contains **18 distinct prompts** across the 8 concepts. The PDF's broader MVP target of 25-40 concepts and several hundred carefully reviewed student responses is not met by this bank alone.
+![Adaptive Tutor AI architecture](docs/architecture.svg)
 
-### Offline held-out results
+~~~mermaid
+flowchart LR
+  subgraph Local[Local Streamlit application]
+    S[Student dashboard] --> G[Input guard]
+    G --> M[Calibrated LinearSVC<br/>answer text only]
+    M --> D{Confidence decision<br/>threshold 0.65}
+    D -->|accept_correct| L[SQLite learner history]
+    D -->|misconception_hint| L
+    D -->|needs_review; diagnosis withheld| R[SQLite teacher review queue]
+    R --> T[Teacher label and feedback]
+    T --> L
+    L --> A[Adaptive policy]
+    Q[Question Bank] --> A
+    A --> N[Next activity shown to student]
+    TUI[Teacher dashboard] --> R
+    TUI --> E[Offline metrics artifacts]
+  end
+  subgraph Research[Separate research-only path]
+    DL[Dataset Lab] --> SD[6,600 procedural synthetic records<br/>pending human review]
+    SD --> B[Grouped ML/DL benchmarks]
+    B -. not used by live prediction .-> M
+    GS[Opt-in Gemini preview] -. no history or review writes .-> S
+  end
+  subgraph Optional[Optional / not live-verified]
+    TUI --> BED[Bedrock draft generation]
+    BED --> V[Structural checks and optional semantic review]
+    V --> P[Pending teacher approval]
+    P --> QR[Reviewed Question Bank]
+    AW[AWS/SageMaker scaffolding] -. separate deployment path .-> API[API Gateway + Lambda + DynamoDB]
+  end
+~~~
 
-The checked-in `results/decision_layer_test.csv` and `results/per_class_report_test.csv` report **139 held-out test answers** from the active dataset. The decision layer was selected on validation data with the documented error constraints. Current saved figures are:
+A standalone scalable diagram is available at [docs/architecture.svg](docs/architecture.svg).
 
-| Evaluation | Baseline | Confidence decision layer |
-|---|---:|---:|
-| Automatic coverage | 100.0% | 62.6% |
-| Sent to review | 0.0% | 37.4% |
-| False positives on correct answers | 25.0% | 3.3% |
-| False negatives on misconception answers | 3.8% | 0.0% |
-| Automatic error rate | 15.8% | 2.3% |
+## Technology stack
 
-The reduced errors come with lower automatic coverage because uncertain answers are withheld for a teacher. These are saved offline test results, not live classroom accuracy. The split and results have been inspected during development; treat them as a prototype estimate, not a fresh independent evaluation.
+- **Python 3.11** for the local application and model-serving scaffold.
+- **Streamlit 1.57** for the Student, Teacher, and Dataset Lab interfaces.
+- **scikit-learn 1.8** for the saved calibrated LinearSVC pipeline and offline experiments.
+- **pandas** for dataset loading and evaluation summaries.
+- **SQLite** for local learner attempts, review records, and generated-question workflow data.
+- **pytest** for application, model-policy, persistence, and validation tests.
+- **Optional integrations:** boto3 for AWS adapters; Gemini and Bedrock provider support are opt-in and not live-verified here.
 
-### Separate v0.3 research data
+## Models and evaluation
 
-`research_v0_3/` preserves **6,600 procedural synthetic responses**, 160 questions, and 12 misconception labels across four concepts. They are marked pending human review, remain separate from the active dataset, and are not used by the demo model or its metrics. Candidate model artifacts in that folder use a separate environment/version and are for research only. See [`research_v0_3/README_MERGED.md`](research_v0_3/README_MERGED.md) and its dataset cards, audit reports, and labeling guides.
+The active application loads the checked-in calibrated LinearSVC pipeline from results/calibrated_model.joblib; preprocessing and the classifier are packaged together. The fixed threshold is stored in results/threshold.json. It does not consume question or concept features at inference time.
 
-## Run locally on Windows
+The saved test evaluation contains 139 held-out answers from project-authored/curated data. The confidence policy automatically decided 62.6% and sent 37.4% to review. On that test artifact, false positives on correct answers were 3.3%, false negatives on misconception answers were 0.0%, and the automatic error rate was 2.3%. The answer-only baseline had 100% coverage, 25.0% false positives, 3.8% false negatives, and 15.8% automatic error rate. These are offline results, not estimates of classroom accuracy. The reduced automatic error comes with lower automatic coverage.
 
-Use Python 3.11 for parity with the AWS containers and the saved model's scikit-learn pin. Install Python from [python.org](https://www.python.org/downloads/windows/) and make sure `python.exe` is on PATH. Open PowerShell in the project root:
+Separate group-aware experiments compared LinearSVC, Logistic Regression, Random Forest, CNN, and BiLSTM across answer-only and contextual inputs. A base_id-grouped split used 417 training, 140 validation, and 139 test rows. Candidate selection used validation macro-F1 only; the final test set was not used for selection. The validation-selected research candidate was Logistic Regression with answer-only input (validation macro-F1 0.853, test macro-F1 0.719). LinearSVC answer-only test macro-F1 was 0.748. Random Forest with question+answer had a higher observed test macro-F1 of 0.855, but was not selected because its validation score was lower. That test-only difference is not evidence to replace the active model. Context effects varied by model, and the project-data concept/label associations may create shortcuts.
 
-```powershell
+Detailed results, per-class reports, split definitions, and dataset audits are summarized in the [final technical report](deliverables/Adaptive_Tutor_AI_Final_Report.md). In the offline evaluation, each misconception class has only 8–9 held-out examples, so class-level estimates are noisy.
+
+## Dataset
+
+The active file data/misconceptions.csv has 696 records, 270 base_id groups, 8 concepts, 18 distinct questions, and 10 labels. It contains handwritten, generated_reviewed, and augmented source values, but repository evidence does not verify classroom origin or independent human review for every record. Describe it as controlled project data, not verified real student data.
+
+The separate research_v0_3/ corpus has 6,600 procedural synthetic responses, 160 questions, 4 concepts, and 12 misconception labels. Its rows are marked pending_human_review. It remains outside the active model and its metrics. Both corpus limitations and taxonomy details are described in the [final technical report](deliverables/Adaptive_Tutor_AI_Final_Report.md) and the research [dataset card](research_v0_3/docs/DATASET_CARD.md).
+
+## Question generation and review
+
+The teacher interface can optionally request written or multiple-choice question drafts through a Bedrock provider. Deterministic checks cover payload schema, required fields, question type, concept, duplicates, answer key, rubric/key points, difficulty, placeholders, and source answer alignment. An optional semantic review is an additional signal, not an authority. Valid candidates remain pending until a teacher verifies and approves them. Unreviewed or invalid drafts are excluded from the student bank. Provider availability and live Bedrock behavior have not been validated here. The app does not claim a separate generated-explanation workflow.
+
+## Run locally
+
+Use Python 3.11, which matches the project's pinned scikit-learn and deployment container versions. In PowerShell from the repository root:
+
+~~~powershell
 python --version
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m streamlit run streamlit_app.py
-```
+~~~
 
-Streamlit prints the local URL, normally `http://localhost:8501`. The sidebar has three pages: Student, Teacher, and Dataset lab. Gemini is an option inside Student, not a separate page. To stop the server, press `Ctrl+C` in that PowerShell window.
+Open the local URL printed by Streamlit (normally http://localhost:8501). Use the sidebar to switch between Student, Teacher, and Dataset lab. Stop the server with Ctrl+C.
 
-If PowerShell says `python` is not recognized, install Python 3.11 with the PATH option enabled, then open a new PowerShell window. The project instructions do not require the optional `py` launcher.
+Run the tests with:
 
-### Run tests
-
-```powershell
+~~~powershell
 .\.venv\Scripts\python.exe -m pytest -q
-```
+~~~
 
-The suite covers the active decision policy, Streamlit pages, end-to-end adaptive learning state transitions, review storage, adaptive rules, input guard, data intake validator, generated-question validation and teacher approval, Gemini integration contracts, model failover, and LinearSVC fallback (using a fake Gemini provider), Lambda handlers, DynamoDB behavior using Moto, and SageMaker request/response handling. For the latest full-suite and artifact-verification results, see [Priority 2 data-quality report](PRIORITY_2_DATA_QUALITY.md). Gemini tests use a fake provider; they do not verify a live Google API key or live Gemini request.
+The optional deep-learning research scripts require requirements-dl.txt. They are not needed to run the demo. Do not run training scripts as part of ordinary application startup; training can write research artifacts, and decision_layer.py can replace production artifacts if deliberately invoked.
 
-### Optional deep-learning benchmark
+## Optional integrations
 
-TensorFlow is intentionally excluded from the normal application/test installation. Install it only when running the CNN/BiLSTM benchmark:
+- **Gemini:** install requirements-gemini.txt, provide the key through local Streamlit secrets or documented environment configuration, and use only the explicit synthetic/anonymized research opt-in. Gemini feedback is uncalibrated and is not saved to learner history. A LinearSVC fallback is present. Do not commit keys.
+- **Bedrock:** disabled unless an operator explicitly enables the adapter. Hints have basic format checks and static fallback; the current checks do not prove semantic safety.
+- **AWS/SageMaker:** see [AWS_INTEGRATION.md](AWS_INTEGRATION.md) and [AWS_SAGEMAKER_DEPLOYMENT.md](AWS_SAGEMAKER_DEPLOYMENT.md). Files include API, Lambda, DynamoDB, and optional SageMaker scaffolding. No live deployment is evidenced. AWS Academy permissions, networking, dependencies, IAM, and endpoint cost are environment-dependent.
 
-```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-dl.txt
-.\.venv\Scripts\python.exe train_dl.py
-```
+## Future improvements
 
-This benchmark writes to `results/dl_benchmark.csv`; it does not change the active calibrated model.
+- Collect consented student responses and have subject experts independently review labels before external evaluation.
+- Expand question-bank coverage and have educators review difficulty and misconception boundaries.
+- Evaluate on new response groups and unseen questions before changing the active model or threshold.
+- Add authentication, role-based teacher access, privacy review, and operational monitoring before any classroom deployment.
+- Validate optional provider integrations and AWS/SageMaker deployment in an authorized environment before describing them as operational.
 
-### Gemini option in the Student dashboard
+## Limitations and deployment status
 
-This is the functional integration of the Gemini assessor contributed with the
-companion project. It reuses that project's Gemini semantic assessor and draft evidence
-contracts against its own synthetic question bank. It does not alter active
-LinearSVC predictions or mastery evidence. Gemini self-confidence is
-uncalibrated; misconception candidates remain pending human/SME review. The
-research dataset and contracts are synthetic drafts, not approved classroom
-content.
+- No login or identity binding; the student ID is a local demo profile key, and the teacher page is unauthenticated.
+- The model can accept an unclear answer or miss a misconception; its input guard is limited and the training/evaluation data is small and project-curated.
+- The learner evidence score and activity rules are an explainable demo mechanism, not a validated knowledge-tracing model or evidence of learning gains.
+- Question bank coverage is limited, and existing difficulty values are not teacher-reviewed.
+- No real classroom efficacy, real-student validation, production privacy/security review, load testing, or live external-provider validation is documented.
+- AWS/SageMaker files are not a deployed service and do not connect to the local Streamlit app.
 
-Install the optional dependencies:
+## Project structure
 
-```powershell
-python -m pip install -r requirements-gemini.txt
-```
+| Path | Purpose |
+|---|---|
+| streamlit_app.py, app_pages/ | Three-page local Streamlit application |
+| adaptive_engine.py, decision_layer.py | Model-backed three-outcome prediction policy |
+| learner_store.py, adaptive_policy.py | Local attempt/mastery evidence and next-activity rules |
+| review_store.py, app_pages/teacher.py | Teacher review persistence and interface |
+| question_bank.py, question_generation.py, question_validation.py | Question bank, optional generation, validation, and approval |
+| data/ | Active project dataset and templates |
+| results/ | Production model, threshold, and offline evaluation artifacts |
+| research_v0_3/ | Separate synthetic research data, audits, and scripts |
+| aws/, aws_lambda/, sagemaker/ | Not-live deployment preparation |
+| tests/ | Automated regression, integration, and artifact checks |
 
-Create `.streamlit\secrets.toml` locally (it is ignored by Git and excluded
-from Docker build context):
+## Final project deliverables
 
-```toml
-GEMINI_API_KEY = "your-key"
-GEMINI_MODEL = "gemini-3.1-flash-lite"
-```
+- [Presentation content and speaker notes](docs/PRESENTATION_CONTENT.md)
+- [Editable 15-slide presentation](deliverables/Adaptive_Tutor_AI_Final_Presentation.pptx) and [Markdown slide source](deliverables/Adaptive_Tutor_AI_Final_Presentation.md)
+- [Academic report (Markdown)](deliverables/Adaptive_Tutor_AI_Final_Report.md), [DOCX](deliverables/Adaptive_Tutor_AI_Final_Report.docx), and [PDF](deliverables/Adaptive_Tutor_AI_Final_Report.pdf)
+- [Architecture diagram (SVG)](docs/architecture.svg)
 
-The Student page requires confirmation that the answer is synthetic or
-anonymized before it calls Gemini. If you call the integration outside the UI,
-enable the synthetic-only shadow flags in the same PowerShell window:
+## Acknowledgments and licensing
 
-```powershell
-$env:GEMINI_SHADOW_MODE = "true"
-$env:GEMINI_SYNTHETIC_DATA_ONLY = "true"
-```
-
-Run Streamlit normally; the Student dashboard tries Gemini first by default.
-Use only
-synthetic or anonymized test answers; submitted text is sent to Google's Gemini
-API and is not saved. If Gemini is unavailable, the page automatically checks
-the answer with LinearSVC. Select **LinearSVC directly** at the top to use the
-normal student workflow, which records attempts and supports teacher review.
-The Gemini question list uses only the source training split. Automated tests
-use a fake provider, not a live Gemini API.
-
-## Teacher-reviewed questions and response labels
-
-### Add questions
-
-1. Copy `data/question_bank_template.csv` to `data/question_bank_reviewed.csv`.
-2. Fill each row's prompt, concept, answer key/rubric, source, reviewer, review date, and difficulty from 1 to 5.
-3. For MCQ rows, provide a JSON list of 2-6 choices and a correct option letter. Set `difficulty_reviewed=true` only after teacher review.
-4. Restart Streamlit so the cached question bank reloads.
-
-Draft or unreviewed rows do not activate. The reviewed file is ignored by Git because it may contain school-owned question material.
-
-### Prepare human-labeled responses
-
-1. Copy `data/labeled_answer_intake_template.csv` to `data/labeled_answer_intake.csv`.
-2. Use anonymous response IDs, exact reviewed question IDs/text, response type, teacher-approved labels, source, reviewer, and ISO review date. Do not add names, emails, phone numbers, or other identifiers.
-3. Validate and create separate candidate/split files:
-
-```powershell
-.\.venv\Scripts\python.exe intake_validator.py data/labeled_answer_intake.csv
-```
-
-The validator checks required fields, labels against question concepts, duplicate IDs/answers, matches against current training answers, MCQ choices, common identity patterns, low-content text, pseudonymous reviewer IDs, and generated/synthetic source markers. It holds out whole question IDs within each concept where possible and reports per-concept and per-label support, including labels present only on one side of the split. A concept with fewer than two question IDs cannot contribute an unseen-question holdout; this is reported instead of hidden.
-
-Classifier labels are written to `train_candidate.csv` and `question_holdout.csv`. Generic `incorrect` and `uncertain` teacher outcomes are written separately to `human_only_outcomes.csv` and are never treated as model classes. The split manifest preserves reviewer/date fields, source counts, coverage warnings, and a provenance caveat: these fields are submitter-provided claims and the script cannot independently verify classroom origin, consent, or reviewer identity. Existing output files are protected; use a new `--output-dir` or pass `--overwrite` intentionally. Generated candidate files are ignored by Git, are not merged into the active dataset, and do not trigger model training.
-
-`incorrect` and `uncertain` are human-only teacher outcomes, not additional classifier classes. They are kept in the separate review-only output; the current LinearSVC does not predict them. Intake validation is a data-format and consistency check, not proof that any submission came from a real student or was genuinely reviewed.
-
-## Model and data workflow
-
-Run these scripts only when intentionally regenerating benchmark or model artifacts. `decision_layer.py` trains/calibrates and writes artifacts under `results/`; it can replace the saved active model, so keep a backup and review the resulting metrics before using it.
-
-```powershell
-.\.venv\Scripts\python.exe train_ml.py
-.\.venv\Scripts\python.exe decision_layer.py
-.\.venv\Scripts\python.exe analyze_coverage.py
-```
-
-`train_ml.py` compares Logistic Regression, linear SVM, Random Forest, and Decision Tree. `train_dl.py` optionally compares CNN and BiLSTM. The production/demo artifact remains the checked-in calibrated LinearSVC unless the model is deliberately retrained and reviewed.
-
-## AWS and SageMaker
-
-See [AWS integration notes](AWS_INTEGRATION.md) and [AWS/SageMaker deployment steps](AWS_SAGEMAKER_DEPLOYMENT.md). The prepared architecture includes:
-
-- API Gateway REST API with AWS IAM/SigV4 authorization;
-- a Python 3.11 Lambda container that bundles the existing model and keeps the decision policy in Lambda;
-- DynamoDB review and learner-history tables;
-- an optional SageMaker real-time endpoint that returns probabilities for the same model;
-- static hints by default; Bedrock remains disabled;
-- the Gemini student option, which is not included in the current Lambda/SageMaker serving path.
-
-Current API routes:
-
-| Method | Route | Purpose |
-|---|---|---|
-| `POST` | `/predict` | Predict, save an attempt, and return a student-safe result/next activity |
-| `GET` | `/reviews?status=pending` | List teacher review records |
-| `POST` | `/reviews/{review_id}` | Save a teacher label/feedback and link it to learner history |
-
-`Streamlit` currently uses local SQLite and does not call this API. AWS account access, a SageMaker execution role, an existing same-region S3 bucket, ECR, AWS CLI v2, AWS SAM CLI, and a running Docker engine are needed for the documented deployment path. AWS Academy Learner Lab exposes only an allowed subset of services and permissions; confirm that SageMaker, ECR, CloudFormation, IAM actions, Lambda, API Gateway, and DynamoDB are enabled for the course before attempting deployment. Its temporary credentials must not be committed or pasted into source files.
-
-No AWS stack or endpoint has been deployed or live-tested from this repository. The SageMaker Docker image build also needs to be completed in an environment whose Docker network can download its Python dependencies. Real-time endpoint instances incur charges while running; delete the endpoint stack when the experiment is over. The API's caller-supplied demo student ID is not tied to a signed-in student's identity, so this scaffold is not ready for real classroom data without authentication, authorization, privacy review, and operational monitoring.
-
-## Repository map
-
-```text
-app_pages/                 Student, Teacher, and Dataset lab pages
-aws/                       SAM template, Lambda Dockerfile, packaged prompt bank
-aws_lambda/                 API Gateway/Lambda handlers
-data/                       Active model dataset and teacher templates
-results/                    Active model, threshold, evaluation reports, charts
-research_v0_3/              Separate synthetic dataset, audits, reports, candidate artifacts
-sagemaker/                  Model packaging, inference server, Dockerfile, CloudFormation template
-tests/                      Active project tests
-adaptive_engine.py           Three-outcome runtime decision engine
-adaptive_policy.py           Explainable next-activity rules
-learner_store.py             SQLite/DynamoDB learner history and mastery evidence
-review_store.py              SQLite/DynamoDB teacher review queue
-intake_validator.py          Teacher-labeled data validation and grouped holdout preparation
-streamlit_app.py             Local Streamlit entry point
-```
-
-Other key root files include `common.py` (shared text features), `decision_layer.py` (calibration and evaluation),
-`demo_support.py` (shared Streamlit services), `question_bank.py`, `aws_integration.py`, and
-`sagemaker_client.py`.
-- Teacher-reviewed question and answer intake files are ignored because they may contain protected, school-owned, or identifying material.
-- Never commit AWS credentials, `.aws` files, `.streamlit/secrets.toml`, real student IDs, or access tokens.
-- The local dashboard's student ID is only a demo profile key, not authentication. The API uses IAM for callers but does not bind the supplied learner ID to an authenticated identity.
-- This repository currently has no `LICENSE` file. Confirm redistribution rights for the merged code, data, model artifacts, and upstream research snapshot before assigning a public license.
-
-
-## Priority 1 implementation branch
-
-The branch [priority-1-context-validation](https://github.com/basmalaazab/depi/tree/priority-1-context-validation) adds question-aware research and question-authoring validation without replacing the live model:
-
-- `priority1_experiments.py` compares five classifiers across answer-only, question+answer, concept+answer, and question+concept+answer inputs using identical `base_id`-grouped train/validation/test rows. It writes metrics, per-class reports, confusion matrices, predictions, training times, complexity estimates, unseen-question transfer, and paired group-bootstrap intervals to `results/priority1/`.
-- `context_features.py` preserves row alignment and rejects missing selected fields. TF-IDF and neural vocabularies are fitted on training data only.
-- `priority1_dataset_audit.py` audits active data and the separate research data. The 6,600-row `research_v0_3` corpus is procedural synthetic data, is pending human review, and is not used in the benchmark.
-- `question_generation.py` adds an opt-in Bedrock draft-generation flow in the Teacher dashboard. Deterministic schema, source-answer, key-point, rubric, difficulty, duplicate, and MCQ checks run before a draft enters the local pending-review queue. The semantic check is an additional signal; a named teacher must verify and approve each draft before it enters the reviewed question bank.
-- `question_validation.py` rejects malformed or unsupported drafts and leaves generated content pending by default. Automated checks do not prove pedagogical correctness.
-- `data/taxonomy_review_template.csv` remains an unfilled SME review workflow. No new labels were invented or added to the live classifier.
-
-Run the complete Priority 1 experiments after installing `requirements-dl.txt`:
-
-```powershell
-python priority1_dataset_audit.py
-python priority1_experiments.py
-python -m pytest -q
-python verify_priority1_artifacts.py
-```
-
-The older `train_contextual.py` and `train_contextual_dl.py` remain available as separate research candidates. All Priority 1 artifacts are separate from the production model and threshold. [Priority 1 CI](.github/workflows/priority1-ci.yml) runs the complete test suite and saved-artifact verifier on pull requests to `main` and pushes to this branch. Read [PRIORITY_1_FINAL_REPORT.md](PRIORITY_1_FINAL_REPORT.md) for newly executed metrics, dataset audit findings, limitations, and test results; [PRIORITY_1_IMPLEMENTATION.md](PRIORITY_1_IMPLEMENTATION.md) has concise reproduction instructions. The active dataset has project-authored/curated provenance labels, not verified classroom provenance; report these as controlled project-data metrics, not real-student performance.
-
-## Priority 2 data-quality work
-
-The intake validator now keeps the generic teacher outcomes `incorrect` and `uncertain` out of model-class train/holdout files and writes them to `human_only_outcomes.csv`. Its manifest includes per-concept and per-label split support, uncovered-label warnings, source counts, and a provenance caveat. Reviewer identifiers and review dates are retained in the prepared outputs. Existing generated files are not overwritten unless `--overwrite` is explicitly supplied. These checks improve data handling; they do not establish that a response came from a real student, that consent was obtained, or that a reviewer identity is genuine. See [Priority 2 data-quality report](PRIORITY_2_DATA_QUALITY.md) for details and verification results.
+No contributor roster or project license is established in this repository. Check the redistribution terms for the merged source, data, model artifacts, and research snapshot before publishing or assigning a license.
