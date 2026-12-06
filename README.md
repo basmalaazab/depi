@@ -172,9 +172,11 @@ Draft or unreviewed rows do not activate. The reviewed file is ignored by Git be
 .\.venv\Scripts\python.exe intake_validator.py data/labeled_answer_intake.csv
 ```
 
-The validator checks required fields, labels against question concepts, duplicate IDs/answers, matches against current training answers, MCQ choices, common identity patterns, low-content text, and generated/synthetic provenance values. It holds out whole question IDs within each concept where possible. Generated candidate files are ignored by Git, are not merged into the active dataset, and do not trigger model training.
+The validator checks required fields, labels against question concepts, duplicate IDs/answers, matches against current training answers, MCQ choices, common identity patterns, low-content text, pseudonymous reviewer IDs, and generated/synthetic source markers. It holds out whole question IDs within each concept where possible and reports per-concept and per-label support, including labels present only on one side of the split. A concept with fewer than two question IDs cannot contribute an unseen-question holdout; this is reported instead of hidden.
 
-`incorrect` is a human-only teacher label, not an additional classifier class. `uncertain` is supported by the future intake schema; the current LinearSVC does not predict it.
+Classifier labels are written to `train_candidate.csv` and `question_holdout.csv`. Generic `incorrect` and `uncertain` teacher outcomes are written separately to `human_only_outcomes.csv` and are never treated as model classes. The split manifest preserves reviewer/date fields, source counts, coverage warnings, and a provenance caveat: these fields are submitter-provided claims and the script cannot independently verify classroom origin, consent, or reviewer identity. Existing output files are protected; use a new `--output-dir` or pass `--overwrite` intentionally. Generated candidate files are ignored by Git, are not merged into the active dataset, and do not trigger model training.
+
+`incorrect` and `uncertain` are human-only teacher outcomes, not additional classifier classes. They are kept in the separate review-only output; the current LinearSVC does not predict them. Intake validation is a data-format and consistency check, not proof that any submission came from a real student or was genuinely reviewed.
 
 ## Model and data workflow
 
@@ -260,3 +262,7 @@ python verify_priority1_artifacts.py
 ```
 
 The older `train_contextual.py` and `train_contextual_dl.py` remain available as separate research candidates. All Priority 1 artifacts are separate from the production model and threshold. [Priority 1 CI](.github/workflows/priority1-ci.yml) runs the complete test suite and saved-artifact verifier on pull requests to `main` and pushes to this branch. Read [PRIORITY_1_FINAL_REPORT.md](PRIORITY_1_FINAL_REPORT.md) for newly executed metrics, dataset audit findings, limitations, and test results; [PRIORITY_1_IMPLEMENTATION.md](PRIORITY_1_IMPLEMENTATION.md) has concise reproduction instructions. The active dataset has project-authored/curated provenance labels, not verified classroom provenance; report these as controlled project-data metrics, not real-student performance.
+
+## Priority 2 data-quality work
+
+The intake validator now keeps the generic teacher outcomes `incorrect` and `uncertain` out of model-class train/holdout files and writes them to `human_only_outcomes.csv`. Its manifest includes per-concept and per-label split support, uncovered-label warnings, source counts, and a provenance caveat. Reviewer identifiers and review dates are retained in the prepared outputs. Existing generated files are not overwritten unless `--overwrite` is explicitly supplied. These checks improve data handling; they do not establish that a response came from a real student, that consent was obtained, or that a reviewer identity is genuine. See [Priority 2 data-quality report](PRIORITY_2_DATA_QUALITY.md) for details and verification results.
