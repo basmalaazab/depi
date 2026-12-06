@@ -158,15 +158,19 @@ Implementation files are `context_features.py`, `priority1_experiments.py`, `pri
 Run after the Priority 1 implementation and regression fixes:
 
 ```text
-python -m pytest -q                  -> 152 passed, 0 failed, 0 skipped (11.30s)
-python verify_priority1_artifacts.py -> 22 required artifacts present/non-empty; both sklearn candidates load and predict; saved primary and unseen metrics and confusion matrices match the prediction rows
+python -m pytest -q                  -> final rerun: 152 passed, 0 failed, 0 skipped (28.10s)
+python verify_priority1_artifacts.py -> 23 required artifacts present/non-empty; production and both sklearn research models load and predict; saved metrics/per-class reports/confusion matrices match predictions
 PyYAML parsed .github/workflows/priority1-ci.yml successfully
 git diff --check                     -> no whitespace errors
 ```
 
 The verification found a real defect in the older `train_contextual.py`: unseen-question evaluation reused and refit the same classifier instance held by the selected contextual pipeline. The saved vectorizer then produced 7,579 features while its saved LinearSVC expected 6,416, so the candidate loaded but could not predict. The transfer path now clones the classifier before fitting. I deliberately reran `python train_contextual.py`; the benchmark, per-class, and confusion-matrix metrics stayed unchanged, the selected candidate can now predict, and `results/contextual/run_metadata.json` records the artifact-integrity correction. Added `tests/test_contextual_training.py` to guard against this mutation bug and `verify_priority1_artifacts.py` to verify model loading/prediction and metric consistency.
 
-GitHub Actions is configured at `.github/workflows/priority1-ci.yml` for pull requests to `main` and pushes to `priority-1-context-validation`. It installs the project/test dependencies and PyYAML, runs the complete test suite, then verifies saved artifacts. The YAML was parsed locally, but remote Actions execution is **pending** until GitHub runs the pushed workflow; no remote CI result is claimed.
+### Follow-up CI failure and fix
+
+The first GitHub Actions run on this branch failed in `tests/test_merged_dataset_lab.py::test_existing_model_artifact_bytes_match_the_original_project`: it required `../adaptive_tutor_final/results/calibrated_model.joblib`, an unrelated sibling checkout that GitHub Actions does not create. The test is now self-contained and still performs a meaningful production-model check: it requires the current repository's `results/calibrated_model.joblib`, loads it, runs `predict` and `predict_proba` on a non-empty answer from the active project dataset, and validates the returned label and finite normalized probability vector. If the original sibling checkout exists locally, it additionally retains the byte-for-byte comparison. No test was deleted or unconditionally skipped; the production model was not changed.
+
+After this fix, `python -m pytest tests/test_merged_dataset_lab.py -q` passed **3 tests**, and the full `python -m pytest -q` suite passed **152 tests, 0 failed, 0 skipped** in 28.10 seconds. `python verify_priority1_artifacts.py` verified **23 required artifacts**, including loading and predicting with the production calibrated model and both research candidates; it also confirmed primary and unseen-question metrics and confusion matrices match saved prediction rows. GitHub Actions is configured at `.github/workflows/priority1-ci.yml` for pull requests to `main` and pushes to `priority-1-context-validation`. It installs project/test dependencies and PyYAML, runs the complete test suite, then verifies saved artifacts. The workflow has not yet been checked for remote success in this report; local YAML parsing is not a CI result.
 
 The production LinearSVC and decision policy were not replaced. The 6,600 synthetic `research_v0_3` rows were excluded from training and evaluation. No live Bedrock request was run, so its real-service behavior remains unverified. The experiment and dataset limitations above still apply.
 

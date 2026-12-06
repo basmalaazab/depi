@@ -129,6 +129,7 @@ def verify_models():
     data = pd.read_csv(ROOT / "data" / "misconceptions.csv", keep_default_na=False)
     sample = data.iloc[[0]]
     checks = [
+        (ROOT / "results" / "calibrated_model.joblib", [str(sample.student_answer.iloc[0])]),
         (P1 / "validation_selected_sklearn_candidate.joblib", [str(sample.student_answer.iloc[0])]),
         (CTX / "best_contextual_candidate.joblib", contextual_inputs(sample)),
     ]
@@ -138,6 +139,12 @@ def verify_models():
         if (len(prediction) != 1 or not str(prediction[0]).strip()
                 or str(prediction[0]) not in {str(label) for label in model.classes_}):
             raise AssertionError(f"Model did not return one valid label: {path.relative_to(ROOT)}")
+        if path.name == "calibrated_model.joblib":
+            probability = model.predict_proba(model_input)
+            if (probability.shape != (1, len(model.classes_))
+                    or not np.isfinite(probability).all()
+                    or not np.isclose(probability.sum(), 1.0)):
+                raise AssertionError("Production calibrated model returned invalid probabilities")
 
 
 def main():
@@ -148,6 +155,7 @@ def main():
             "unseen_question_benchmark.csv", "confusion_matrices.csv", "per_class_evaluation.csv",
             "experiment_config.json", "dataset_audit.json", "research_dataset_audit.json",
             "dataset_taxonomy_audit.md", "validation_selected_sklearn_candidate.joblib",
+            "../calibrated_model.joblib",
         )
     ] + [CTX / name for name in (
         "best_contextual_candidate.joblib", "best_test_confusion_matrix.csv",
@@ -165,7 +173,7 @@ def main():
     verify_primary_predictions()
     verify_contextual_script_artifacts()
     verify_models()
-    print(f"Verified {len(required)} required artifacts; both sklearn research models loaded and predicted.")
+    print(f"Verified {len(required)} required artifacts; production and both sklearn research models loaded and predicted.")
     print("Primary and unseen-question metrics/confusion matrices match saved predictions.")
 
 

@@ -20,11 +20,33 @@ def test_research_dataset_is_kept_separate_and_reports_source_counts():
     assert (ROOT / "results" / "calibrated_model.joblib").is_file()
 
 
-def test_existing_model_artifact_bytes_match_the_original_project():
+def test_calibrated_model_artifact_loads_predicts_and_optionally_matches_original():
+    import joblib
+    import numpy as np
+
     original = ROOT.parent / "adaptive_tutor_final" / "results" / "calibrated_model.joblib"
     merged = ROOT / "results" / "calibrated_model.joblib"
-    assert original.is_file()
-    assert original.read_bytes() == merged.read_bytes()
+    assert merged.is_file()
+    assert merged.stat().st_size > 0
+
+    # This is the repository's production calibrated model, not a test-only
+    # substitute. Load it and run a real, labelled project sample in CI.
+    model = joblib.load(merged)
+    dataset = pd.read_csv(ROOT / "data" / "misconceptions.csv").fillna("")
+    sample = dataset.loc[dataset.student_answer.astype(str).str.strip().ne(""), "student_answer"].iloc[:1]
+    assert len(sample) == 1
+    prediction = model.predict(sample)
+    probabilities = model.predict_proba(sample)
+    assert len(prediction) == 1
+    assert str(prediction[0]) in {str(label) for label in model.classes_}
+    assert probabilities.shape == (1, len(model.classes_))
+    assert np.isfinite(probabilities).all()
+    assert np.isclose(probabilities.sum(), 1.0)
+
+    # Preserve the provenance byte check where the separate source checkout
+    # exists (as in some developer workspaces); CI is self-contained without it.
+    if original.is_file():
+        assert original.read_bytes() == merged.read_bytes()
 
 
 def test_streamlit_dataset_lab_renders_actual_research_data():
