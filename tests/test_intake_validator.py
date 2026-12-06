@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from intake_validator import INTAKE_COLUMNS, validate_and_split
+from intake_validator import INTAKE_COLUMNS, prepare_files, validate_and_split
 from question_bank import BASE, QuestionBank
 
 
@@ -34,17 +34,32 @@ def test_valid_intake_is_split_by_question_and_uncertain_label_is_allowed():
         row("r3", "a2", "Question A2?", "A2 response", "concept_error"),
         row("r4", "b1", "Question B1?", "B1 response", "correct"),
     ], columns=INTAKE_COLUMNS)
-    train, holdout, manifest = validate_and_split(frame, bank(), {"correct", "concept_error"}, seed=7)
+    train, holdout, human_only, manifest = validate_and_split(
+        frame, bank(), {"correct", "concept_error"}, seed=7, include_human_only=True,
+    )
 
-    assert len(train) + len(holdout) == 4
+    assert len(train) + len(holdout) + len(human_only) == 4
+    assert "uncertain" not in set(train.label) | set(holdout.label)
+    assert list(human_only.label) == ["uncertain"]
+    assert set(train.label) | set(holdout.label) == {"correct", "concept_error"}
     assert set(train.question_id).isdisjoint(set(holdout.question_id))
     assert set(train.concept) | set(holdout.concept) == {"A", "B"}
     assert manifest["split_unit"] == "question_id within concept"
     assert "B" in manifest["concepts_without_question_holdout"]
-    assert "uncertain" in set(train.label) | set(holdout.label)
+    assert manifest["human_only_outcome_rows"] == 1
+    assert manifest["human_only_label_counts"] == {"uncertain": 1}
+    assert manifest["question_ids_disjoint"] is True
+    assert manifest["response_groups_disjoint"] is True
+    assert manifest["source_counts"] == [{
+        "source": "teacher_collected", "responses": 4, "model_class_responses": 3,
+        "human_only_outcomes": 1, "question_ids": 3,
+    }]
+    assert manifest["pseudonymous_reviewer_count"] == 1
+    assert isinstance(manifest["quality_warnings"], list)
+    assert "reviewer" in human_only.columns and "reviewed_at" in human_only.columns
     assert set(train.columns) == {
         "base_id", "concept", "question_id", "question", "correct_answer", "response_type",
-        "selected_option", "student_answer", "label", "source",
+        "selected_option", "student_answer", "label", "label_scope", "source", "reviewer", "reviewed_at",
     }
 
 
@@ -152,6 +167,60 @@ def test_synthetic_source_is_rejected_from_real_response_intake():
     )], columns=INTAKE_COLUMNS)
     with pytest.raises(ValueError, match="synthetic or AI-generated source"):
         validate_and_split(frame, bank(), {"correct"})
+
+
+def test_generic_incorrect_is_preserved_as_human_only_not_a_model_class():
+    frame = pd.DataFrame([row("r1", "a1", "Question A1?", "Incorrect but unexplained", "incorrect")], columns=INTAKE_COLUMNS)
+
+    train, holdout, human_only, manifest = validate_and_split(
+        frame, bank(), {"correct", "concept_error"}, include_human_only=True,
+    )
+
+    assert train.empty and holdout.empty
+    assert list(human_only.label) == ["incorrect"]
+    assert set(human_only.label_scope) == {"human_only_outcome"}
+    assert manifest["human_only_label_counts"] == {"incorrect": 1}
+    assert manifest["model_class_rows"] == 0
+    assert "No model-class responses remain in the training candidate." in manifest["quality_warnings"]
+
+
+def test_holdout_manifest_exposes_per_concept_and_label_coverage_warnings():
+    frame = pd.DataFrame([
+        row("r1", "a1", "Question A1?", "A1 common answer", "correct"),
+        row("r2", "a2", "Question A2?", "A2 rare answer", "concept_error"),
+    ], columns=INTAKE_COLUMNS)
+    _, holdout, manifest = validate_and_split(frame, bank(), {"correct", "concept_error"}, seed=0)
+
+    assert set(holdout.question_id).issubset({"a1", "a2"})
+    assert manifest["per_concept_split_coverage"]
+    assert manifest["holdout_only_model_labels"] == sorted(set(holdout.label) - set(manifest["train_label_counts"]))
+    assert manifest["train_only_model_labels"] == sorted(set(manifest["train_label_counts"]) - set(holdout.label))
+    assert manifest["quality_warnings"]
+
+
+def test_reviewer_metadata_must_be_a_pseudonymous_token():
+    frame = pd.DataFrame([row("r1", "a1", "Question A1?", "A clear answer", reviewer="teacher@example.org")], columns=INTAKE_COLUMNS)
+    with pytest.raises(ValueError, match="reviewer must be a pseudonymous token"):
+        validate_and_split(frame, bank(), {"correct"})
+
+
+def test_prepare_files_separates_human_outcomes_and_refuses_overwrite(tmp_path):
+    frame = pd.DataFrame([
+        row("r1", "a1", "Question A1?", "A model class answer", "correct"),
+        row("r2", "a1", "Question A1?", "A human-only outcome", "incorrect"),
+    ], columns=INTAKE_COLUMNS)
+    input_path = tmp_path / "intake.csv"
+    output_dir = tmp_path / "prepared"
+    frame.to_csv(input_path, index=False)
+
+    manifest = prepare_files(input_path, output_dir, question_bank=bank(), allowed_labels={"correct"})
+    assert manifest["validated_rows"] == 2
+    assert pd.read_csv(output_dir / "train_candidate.csv").label.tolist() == ["correct"]
+    assert pd.read_csv(output_dir / "human_only_outcomes.csv").label.tolist() == ["incorrect"]
+    original = (output_dir / "split_manifest.json").read_text(encoding="utf-8")
+    with pytest.raises(FileExistsError, match="refusing to overwrite"):
+        prepare_files(input_path, output_dir, question_bank=bank(), allowed_labels={"correct"})
+    assert (output_dir / "split_manifest.json").read_text(encoding="utf-8") == original
 
 
 @pytest.mark.parametrize("answer", ["...", "x"])
