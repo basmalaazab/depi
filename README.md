@@ -96,7 +96,7 @@ If PowerShell says `python` is not recognized, install Python 3.11 with the PATH
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-The suite covers the active decision policy, Streamlit pages, review storage, adaptive rules, input guard, data intake validator, Gemini integration contracts, model failover, and LinearSVC fallback (using a fake Gemini provider), Lambda handlers, DynamoDB behavior using Moto, and SageMaker request/response handling. The full suite was run after the Gemini failover change: **127 passed**. The Gemini tests use a fake provider; they do not verify a live Google API key or live Gemini request.
+The suite covers the active decision policy, Streamlit pages, review storage, adaptive rules, input guard, data intake validator, Gemini integration contracts, model failover, and LinearSVC fallback (using a fake Gemini provider), Lambda handlers, DynamoDB behavior using Moto, and SageMaker request/response handling. For the latest full-suite and artifact-verification results, see [Priority 2 data-quality report](PRIORITY_2_DATA_QUALITY.md). The Gemini tests use a fake provider; they do not verify a live Google API key or live Gemini request.
 
 ### Optional deep-learning benchmark
 
