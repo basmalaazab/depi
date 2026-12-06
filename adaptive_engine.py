@@ -119,17 +119,18 @@ class DecisionEngine:
                                        confidence=conf, question=question, student_id=student_id)
             messages = {
                 "answer_not_recognized": (
-                    "I couldn't match this response to the terms covered by the model. It has not been marked correct; "
-                    "please explain your reasoning or ask your teacher to review it."
+                    "The model couldn't confidently interpret this response. It has not been judged right or wrong. "
+                    "Please explain your reasoning or ask your teacher to review it."
                 ),
                 "explicit_uncertainty": (
-                    "You indicated that you are unsure, so this answer has not been marked correct. Add your reasoning "
-                    "or ask your teacher to review it."
+                    "The model is unsure how to assess this response. It has not been judged right or wrong. "
+                    "Add your reasoning or ask your teacher to review it."
                 ),
             }
             default_message = (
-                "This check was not saved; the model withheld a diagnosis."
-                if not persist_review else "Your answer was recorded and will be reviewed."
+                "The model is uncertain. This response has not been judged right or wrong. This research check was not saved."
+                if not persist_review else
+                "The model is uncertain. This response has not been judged right or wrong. Your answer was saved for teacher review."
             )
             message = default_message if not persist_review else messages.get(review_reason, default_message)
             return dict(decision=REVIEW, update_mastery=False, queue_for_human=True, review_id=rid,

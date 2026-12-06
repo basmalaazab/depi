@@ -52,7 +52,7 @@ def test_low_confidence_returns_needs_review_for_both_correct_and_misconception(
     r = e.decide("unsure answer", "q7")
     assert r["decision"] == REVIEW and r["decision"] != ACCEPT
     assert r["update_mastery"] is False and r["queue_for_human"] is True and "hint" not in r
-    assert r["student_message"] and "correct" not in r["student_message"].lower()
+    assert "not been judged right or wrong" in r["student_message"]
 
 
 def test_low_confidence_is_persisted_with_all_fields(tmp_path):

@@ -42,7 +42,7 @@ The project PDF describes a larger target system. This repository is a working p
 | Learner model | Simple evidence score and rule-based next-activity selection; not a validated mastery measurement. |
 | Question bank | 18 existing prompts over 8 concepts; reviewed difficulty metadata is not currently available for this bank. |
 | Model comparison | Classical ML and optional DL benchmark scripts are included. The active demo still uses the saved LinearSVC artifact. |
-| Bedrock and generated content | Optional Bedrock hint adapter exists but is off by default. The PDF's complete generation validation layer, generated exercises, and answer-key checking are not implemented. |
+| Bedrock and generated content | Bedrock hints are optional and off by default; responses receive basic format checks and fall back to static hints on provider failure or invalid output, but are not semantically safety-validated. Opt-in written/MCQ question drafts receive deterministic structural checks and an optional semantic review, stay out of the student bank pending teacher approval, and are revalidated when approved. MCQ answer keys must match their selected options. No separate generated-explanation workflow or live Bedrock verification is included. |
 | AWS backend | Three IAM-protected API routes, Lambda container, DynamoDB templates, and optional SageMaker scoring are prepared. They have not been deployed or live-tested. |
 | Full proposed API | The PDF's student/profile, next-question, attempt, diagnosis, intervention, and progress endpoints are not all present. Current API routes are listed below. |
 | AWS data/analytics services | S3 upload is a deployment step using an existing bucket. Glue and Athena integration are not implemented. |
@@ -96,7 +96,7 @@ If PowerShell says `python` is not recognized, install Python 3.11 with the PATH
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-The suite covers the active decision policy, Streamlit pages, review storage, adaptive rules, input guard, data intake validator, Gemini integration contracts, model failover, and LinearSVC fallback (using a fake Gemini provider), Lambda handlers, DynamoDB behavior using Moto, and SageMaker request/response handling. For the latest full-suite and artifact-verification results, see [Priority 2 data-quality report](PRIORITY_2_DATA_QUALITY.md). The Gemini tests use a fake provider; they do not verify a live Google API key or live Gemini request.
+The suite covers the active decision policy, Streamlit pages, end-to-end adaptive learning state transitions, review storage, adaptive rules, input guard, data intake validator, generated-question validation and teacher approval, Gemini integration contracts, model failover, and LinearSVC fallback (using a fake Gemini provider), Lambda handlers, DynamoDB behavior using Moto, and SageMaker request/response handling. For the latest full-suite and artifact-verification results, see [Priority 2 data-quality report](PRIORITY_2_DATA_QUALITY.md). Gemini tests use a fake provider; they do not verify a live Google API key or live Gemini request.
 
 ### Optional deep-learning benchmark
 
