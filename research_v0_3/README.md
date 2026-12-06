@@ -44,6 +44,19 @@ The five correctness counts are `correct=600`, `partially_correct=2,400`, `incor
 - `data/templates/human_review_sample_200.csv` — stratified review queue, not annotated.
 - `reports/DATASET_QA_REPORT_AR.md` and `reports/dataset_manifest.json` — generated QA and provenance outputs.
 
+## Context-aware diagnosis benchmark
+
+The research-only benchmark compares answer-only, question-plus-answer, and question/concept/answer inputs with Logistic Regression, LinearSVC, and Random Forest. Optional CNN and BiLSTM models can be included when TensorFlow is installed. It enforces the question-grouped partitions, uses one shared diagnosis-label set across train/validation/unseen-question test, fits vectorizers on train only, and reports exclusions and per-class metrics. Model comparison is based on validation Macro-F1; unseen-test metrics are held out and must not drive model selection.
+
+From the repository root, run:
+
+```powershell
+python research_v0_3/scripts/benchmark_context_models.py
+python -m pytest research_v0_3/tests/test_context_benchmark.py -q
+```
+
+See [`docs/CONTEXT_BENCHMARK.md`](docs/CONTEXT_BENCHMARK.md) for the protocol, outputs, run options, and interpretation limits. The dataset is procedural synthetic content pending human review; benchmark scores are not real-student or classroom evidence.
+
 ## Reproduce on Windows PowerShell
 
 Use Python 3.10+ (the dependencies below were exercised in the build environment with Python 3.13). From the repository root:
@@ -91,3 +104,4 @@ The audit scripts are independent entry points and can also be run individually 
 7. No model training is included in this release.
 
 See `docs/` for Arabic labeling, privacy, splitting, generation, data dictionary, source review, and human review instructions.
+
