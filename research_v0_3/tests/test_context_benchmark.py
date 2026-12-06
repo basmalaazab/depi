@@ -1,5 +1,7 @@
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sys
+from threading import Event
 
 import pandas as pd
 import pytest
@@ -244,4 +246,33 @@ def test_run_benchmark_refuses_nonempty_output_without_changing_existing_files(t
 
     assert existing.read_bytes() == before
     assert sorted(path.name for path in output_dir.iterdir()) == ["context_benchmark.json"]
+
+
+def test_concurrent_runs_cannot_reserve_the_same_output_directory(tmp_path):
+    output_dir = tmp_path / "shared-benchmark"
+    first_has_reservation = Event()
+    allow_first_to_finish = Event()
+
+    def first_run():
+        with benchmark.reserve_output_directory(output_dir):
+            existing = output_dir / "results.csv"
+            existing.write_bytes(b"original results")
+            first_has_reservation.set()
+            assert allow_first_to_finish.wait(timeout=5)
+
+    def second_run():
+        assert first_has_reservation.wait(timeout=5)
+        with pytest.raises(FileExistsError, match="not empty|already reserved"):
+            with benchmark.reserve_output_directory(output_dir):
+                pytest.fail("A second run must not enter the reserved output directory")
+        allow_first_to_finish.set()
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(first_run)
+        second = executor.submit(second_run)
+        first.result(timeout=10)
+        second.result(timeout=10)
+
+    assert (output_dir / "results.csv").read_bytes() == b"original results"
+    assert sorted(path.name for path in output_dir.iterdir()) == ["results.csv"]
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Mapping, Sequence
 
@@ -112,6 +113,35 @@ def ensure_output_directory_is_empty(output_dir: Path) -> None:
         f"Benchmark output directory is not empty: {output_dir}. "
         "Choose a new or empty --output-dir; existing benchmark artifacts are never replaced."
     )
+
+
+@contextmanager
+def reserve_output_directory(output_dir: Path):
+    """Atomically reserve an empty output directory for one benchmark run."""
+    output_dir = Path(output_dir)
+    ensure_output_directory_is_empty(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    reservation_path = output_dir / ".benchmark.lock"
+    try:
+        reservation = reservation_path.open("x", encoding="utf-8")
+    except FileExistsError as exc:
+        raise FileExistsError(
+            f"Benchmark output directory is already reserved by another run: {output_dir}"
+        ) from exc
+
+    try:
+        reservation.write("This directory is reserved by an active benchmark run.\n")
+        reservation.flush()
+        unexpected_entries = [path.name for path in output_dir.iterdir() if path != reservation_path]
+        if unexpected_entries:
+            raise FileExistsError(
+                f"Benchmark output directory became nonempty while reserving it: {output_dir}; "
+                f"found {sorted(unexpected_entries)}"
+            )
+        yield output_dir
+    finally:
+        reservation.close()
+        reservation_path.unlink(missing_ok=True)
 
 
 def validate_grouped_splits(raw_splits: Mapping[str, pd.DataFrame]) -> None:
@@ -540,8 +570,12 @@ def run_benchmark(data_dir=DEFAULT_DATA_DIR, output_dir=DEFAULT_OUTPUT_DIR, incl
         for split_name, filename in SPLITS.items()
     }
     splits, labels, split_report = prepare_evaluation_splits(raw_splits)
-    # Only create the output directory once input and split checks have passed.
-    output_dir.mkdir(parents=True, exist_ok=True)
+    with reserve_output_directory(output_dir):
+        return _run_benchmark_reserved(splits, labels, split_report, output_dir, include_dl)
+
+
+def _run_benchmark_reserved(splits, labels, split_report, output_dir, include_dl):
+    """Write benchmark results while holding the output-directory reservation."""
     results = run_ml_benchmark(splits, labels, output_dir)
     if include_dl:
         try:

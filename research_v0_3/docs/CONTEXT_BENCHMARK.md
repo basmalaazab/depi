@@ -38,7 +38,7 @@ Run the small benchmark unit tests:
 python -m pytest research_v0_3/tests/test_context_benchmark.py -q
 ```
 
-Outputs go to the ignored directory `research_v0_3/staging/context_benchmark/` by default. The selected output directory must be empty. If it contains any files, the benchmark stops before loading data or fitting models, and leaves every existing file unchanged. Use a new, empty `--output-dir` for each run; do not remove prior results unless you have separately preserved them. The benchmark writes `context_benchmark.json`, `context_benchmark_summary.csv`, `context_benchmark_per_class.csv`, and `context_benchmark_split_audit.json`, plus fitted research-only model files. Use `--data-dir` and `--output-dir` to select other locations.
+Outputs go to the ignored directory `research_v0_3/staging/context_benchmark/` by default. The selected output directory must be empty. If it contains any files, the benchmark stops before loading data or fitting models, and leaves every existing file unchanged. An atomic `.benchmark.lock` reservation allows only one run to write to a directory at a time; a competing run fails before writing. The reservation is removed on normal exit. A forcibly terminated process can leave the lock marker behind; after confirming no benchmark process is active, remove only that marker or use a different output directory. Use a new, empty `--output-dir` for each run; do not remove prior results unless you have separately preserved them. The benchmark writes `context_benchmark.json`, `context_benchmark_summary.csv`, `context_benchmark_per_class.csv`, and `context_benchmark_split_audit.json`, plus fitted research-only model files. Use `--data-dir` and `--output-dir` to select other locations.
 
 ## Dataset status and interpretation
 
