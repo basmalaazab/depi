@@ -15,15 +15,20 @@ CLASSES = None
 
 
 def load_model():
+    """Load and validate the model completely before publishing it to process globals."""
     global MODEL, CLASSES
     if MODEL is None:
-        MODEL = joblib.load(MODEL_PATH)
-        if not callable(getattr(MODEL, "predict_proba", None)):
+        candidate_model = joblib.load(MODEL_PATH)
+        if not callable(getattr(candidate_model, "predict_proba", None)):
             raise TypeError("Packaged calibrated model must implement predict_proba")
-        CLASSES = [str(label) for label in MODEL.classes_]
+        candidate_classes = [str(label) for label in candidate_model.classes_]
         threshold = json.loads((MODEL_DIR / "threshold.json").read_text(encoding="utf-8"))
-        if CLASSES != threshold.get("classes"):
+        if candidate_classes != threshold.get("classes"):
             raise ValueError("Model classes do not match the packaged threshold configuration")
+        # Publish only after every initialization check passes. A failed first load
+        # must not leave a partially initialized model that passes a later /ping.
+        MODEL = candidate_model
+        CLASSES = candidate_classes
     return MODEL
 
 
