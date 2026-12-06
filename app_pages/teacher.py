@@ -1,7 +1,12 @@
 import pandas as pd
 import streamlit as st
+from pathlib import Path
 
-from demo_support import get_engine, get_learner_store, humanize_label, load_project_metrics
+from demo_support import (
+    get_engine, get_generated_question_store, get_learner_store, get_question_bank,
+    get_question_generation_service, humanize_label, load_project_metrics,
+)
+from question_generation import approve_candidate
 
 st.title("Teacher dashboard")
 st.write("Review uncertain answers, save a final label and leave feedback for the student.")
@@ -112,5 +117,103 @@ if reviewed:
             column_config={"reviewed_at": st.column_config.DatetimeColumn("Reviewed (UTC)")},
             hide_index=True,
         )
+
+st.divider()
+st.subheader("Question authoring and review")
+st.caption(
+    "Bedrock drafts are opt-in, structurally checked, and saved as pending. "
+    "A teacher must verify the concept, wording, difficulty, answer key, and rubric before approval."
+)
+try:
+    generation_service = get_question_generation_service()
+except Exception as exc:
+    generation_service = None
+    st.error(f"Bedrock question generation could not initialize: {type(exc).__name__}: {exc}")
+
+if generation_service is None:
+    st.info(
+        "Draft generation is disabled by default. To enable it, configure Bedrock access, "
+        "set ADAPTIVE_TUTOR_ENABLE_BEDROCK_QUESTION_GENERATION=true and "
+        "ADAPTIVE_TUTOR_BEDROCK_MODEL_ID, then restart Streamlit."
+    )
+else:
+    bank_for_generation = get_question_bank()
+    with st.form("generate_question_form", border=True):
+        concept = st.selectbox("Concept", sorted({item["concept"] for item in bank_for_generation.questions()}))
+        question_type = st.selectbox("Question type", ["written", "mcq"])
+        difficulty = st.slider("Draft difficulty", 1, 5, 2)
+        generate = st.form_submit_button("Generate draft for teacher review", type="primary")
+    if generate:
+        try:
+            result = generation_service.generate(concept, question_type, difficulty)
+            if result["saved"]:
+                st.success("Draft saved to the pending teacher question queue. It is not in the student bank yet.")
+            else:
+                st.error("Draft failed deterministic validation; it was not saved.")
+                st.write(result["validation"]["errors"])
+        except Exception as exc:
+            st.error(f"Question generation failed safely: {type(exc).__name__}: {exc}")
+
+candidate_store = get_generated_question_store()
+pending_questions = candidate_store.list_by_status("pending_teacher_review")
+st.markdown("#### Generated question queue")
+if not pending_questions:
+    st.info("No generated question drafts are waiting for review.")
+else:
+    candidate_map = {item["candidate_id"]: item for item in pending_questions}
+    candidate_id = st.selectbox("Choose a generated draft", list(candidate_map), key="generated_question_candidate")
+    candidate = candidate_map[candidate_id]
+    payload = candidate["payload"]
+    validation = candidate["validation"]
+    with st.container(border=True):
+        st.write(f"**Concept:** {payload['concept']} · **Type:** {payload['question_type']} · **Difficulty:** {payload['difficulty']}/5")
+        st.markdown("**Question**")
+        st.write(payload["question"])
+        st.markdown("**Expected answer**")
+        st.write(payload["correct_answer"])
+        st.markdown("**Rubric**")
+        st.write(payload["rubric"])
+        if payload.get("answer_options"):
+            st.write({chr(ord('A') + i): text for i, text in enumerate(payload["answer_options"])})
+            st.write(f"Draft answer key: {payload.get('correct_option')}")
+        st.markdown("**Source reference to verify**")
+        st.write(payload.get("source_reference", "Missing"))
+        semantic = validation.get("semantic_review", {})
+        st.caption(f"Automated status: {validation.get('validation_status')}. This is not teacher approval.")
+        if semantic:
+            st.json(semantic)
+
+    with st.form("generated_question_review_form", border=True):
+        reviewer = st.text_input("Teacher / SME name", max_chars=80, key="generated_question_reviewer")
+        verified = st.checkbox(
+            "I checked concept alignment, clarity, difficulty, answer-key correctness, and rubric coverage.",
+            key="generated_question_verified",
+        )
+        notes = st.text_area("Teacher review notes", key="generated_question_notes")
+        left, right = st.columns(2)
+        approve = left.form_submit_button("Approve and add to question bank", type="primary")
+        reject = right.form_submit_button("Reject draft")
+    if approve:
+        if not verified:
+            st.error("Confirm the content checks before approving this question.")
+        else:
+            try:
+                approve_candidate(
+                    candidate_store, candidate_id, reviewer, get_question_bank(),
+                    Path(__file__).resolve().parent.parent / "data" / "question_bank_reviewed.csv",
+                    notes,
+                )
+                get_question_bank.clear()
+                st.success("Teacher-approved question added to the reviewed question bank.")
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Question was not approved: {type(exc).__name__}: {exc}")
+    elif reject:
+        try:
+            candidate_store.resolve(candidate_id, "rejected", reviewer, notes)
+            st.success("Draft rejected and kept out of the student question bank.")
+            st.rerun()
+        except Exception as exc:
+            st.error(f"Could not reject draft: {type(exc).__name__}: {exc}")
 
 st.caption("Human labels are saved separately from model predictions and are not automatically used to retrain the model.")

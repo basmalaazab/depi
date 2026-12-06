@@ -19,7 +19,7 @@ Gemini is optional; it requires its extra dependencies and a local API key. In t
 ## How the active demo works
 
 1. The student chooses a question from the current question bank or writes a custom question, then submits an answer.
-2. The question and answer are saved to the learner history. **The classifier receives the answer text only**; it does not use the question, concept, previous attempts, or student profile as model features.
+2. The question and answer are saved to the learner history. **The currently deployed classifier receives answer text only**; the question-aware training scripts are research candidates and are not promoted to the live inference path.
 3. A vocabulary and explicit-uncertainty guard sends obvious out-of-domain or uncertain answers to review. This is a limited input check, not a semantic check that the answer addresses the question.
 4. The calibrated model and fixed threshold policy return one of three outcomes:
    - `accept_correct`: confident prediction that the answer is correct;
@@ -237,3 +237,26 @@ Other key root files include `common.py` (shared text features), `decision_layer
 - Never commit AWS credentials, `.aws` files, `.streamlit/secrets.toml`, real student IDs, or access tokens.
 - The local dashboard's student ID is only a demo profile key, not authentication. The API uses IAM for callers but does not bind the supplied learner ID to an authenticated identity.
 - This repository currently has no `LICENSE` file. Confirm redistribution rights for the merged code, data, model artifacts, and upstream research snapshot before assigning a public license.
+
+
+## Priority 1 implementation branch
+
+The branch [priority-1-context-validation](https://github.com/basmalaazab/depi/tree/priority-1-context-validation) adds question-aware research and question-authoring validation without replacing the live model:
+
+- `priority1_experiments.py` compares five classifiers across answer-only, question+answer, concept+answer, and question+concept+answer inputs using identical `base_id`-grouped train/validation/test rows. It writes metrics, per-class reports, confusion matrices, predictions, training times, complexity estimates, unseen-question transfer, and paired group-bootstrap intervals to `results/priority1/`.
+- `context_features.py` preserves row alignment and rejects missing selected fields. TF-IDF and neural vocabularies are fitted on training data only.
+- `priority1_dataset_audit.py` audits active data and the separate research data. The 6,600-row `research_v0_3` corpus is procedural synthetic data, is pending human review, and is not used in the benchmark.
+- `question_generation.py` adds an opt-in Bedrock draft-generation flow in the Teacher dashboard. Deterministic schema, source-answer, key-point, rubric, difficulty, duplicate, and MCQ checks run before a draft enters the local pending-review queue. The semantic check is an additional signal; a named teacher must verify and approve each draft before it enters the reviewed question bank.
+- `question_validation.py` rejects malformed or unsupported drafts and leaves generated content pending by default. Automated checks do not prove pedagogical correctness.
+- `data/taxonomy_review_template.csv` remains an unfilled SME review workflow. No new labels were invented or added to the live classifier.
+
+Run the complete Priority 1 experiments after installing `requirements-dl.txt`:
+
+```powershell
+python priority1_dataset_audit.py
+python priority1_experiments.py
+python -m pytest -q
+python verify_priority1_artifacts.py
+```
+
+The older `train_contextual.py` and `train_contextual_dl.py` remain available as separate research candidates. All Priority 1 artifacts are separate from the production model and threshold. [Priority 1 CI](.github/workflows/priority1-ci.yml) runs the complete test suite and saved-artifact verifier on pull requests to `main` and pushes to this branch. Read [PRIORITY_1_FINAL_REPORT.md](PRIORITY_1_FINAL_REPORT.md) for newly executed metrics, dataset audit findings, limitations, and test results; [PRIORITY_1_IMPLEMENTATION.md](PRIORITY_1_IMPLEMENTATION.md) has concise reproduction instructions. The active dataset has project-authored/curated provenance labels, not verified classroom provenance; report these as controlled project-data metrics, not real-student performance.

@@ -39,10 +39,14 @@ def test_student_dashboard_renders_with_project_model(monkeypatch, tmp_path):
 
 def test_teacher_dashboard_renders_project_metrics_and_queue(monkeypatch, tmp_path):
     monkeypatch.setenv("ADAPTIVE_TUTOR_REVIEW_DB", str(tmp_path / "teacher_reviews.db"))
+    monkeypatch.setenv("ADAPTIVE_TUTOR_GENERATED_QUESTION_DB", str(tmp_path / "generated_questions.db"))
     from demo_support import get_engine, load_project_metrics
+    from demo_support import get_generated_question_store, get_question_generation_service
 
     get_engine.clear()
     load_project_metrics.clear()
+    get_generated_question_store.clear()
+    get_question_generation_service.clear()
     app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=30)
     app.switch_page("app_pages/teacher.py").run()
     assert not app.exception
@@ -50,6 +54,46 @@ def test_teacher_dashboard_renders_project_metrics_and_queue(monkeypatch, tmp_pa
     assert "Held-out test coverage" in [item.label for item in app.metric]
     get_engine.clear()
     load_project_metrics.clear()
+    get_generated_question_store.clear()
+    get_question_generation_service.clear()
+
+
+def test_teacher_question_generation_is_opt_in_and_queue_renders(monkeypatch, tmp_path):
+    from demo_support import (
+        get_engine, get_generated_question_store, get_learner_store,
+        get_question_generation_service,
+    )
+
+    monkeypatch.setenv("ADAPTIVE_TUTOR_REVIEW_DB", str(tmp_path / "teacher.db"))
+    monkeypatch.setenv("ADAPTIVE_TUTOR_GENERATED_QUESTION_DB", str(tmp_path / "generated.db"))
+    monkeypatch.delenv("ADAPTIVE_TUTOR_ENABLE_BEDROCK_QUESTION_GENERATION", raising=False)
+    get_engine.clear()
+    get_learner_store.clear()
+    get_generated_question_store.clear()
+    get_question_generation_service.clear()
+    store = get_generated_question_store()
+    payload = {
+        "question_id": "generated-test", "concept": "CNN",
+        "question": "How does pooling reduce the spatial dimensions in a CNN?",
+        "correct_answer": "It reduces spatial dimensions.", "rubric": "Award credit for identifying reduced spatial dimensions.",
+        "question_type": "written", "answer_options": [], "correct_option": None,
+        "difficulty": 2, "key_points": ["spatial dimensions"],
+        "source_reference": "It reduces spatial dimensions.",
+    }
+    store.add_pending("generated-test", payload, {
+        "valid": True, "validation_status": "semantic_check_unavailable_human_review_required",
+        "approval_status": "pending_teacher_review", "requires_human_review": True,
+    })
+    app = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=30)
+    app.switch_page("app_pages/teacher.py").run()
+    assert not app.exception
+    assert any("disabled by default" in item.value.lower() for item in app.info)
+    assert any("How does pooling reduce" in str(item.value) for item in app.get("markdown"))
+    assert "Approve and add to question bank" in [item.label for item in app.button]
+    get_engine.clear()
+    get_learner_store.clear()
+    get_generated_question_store.clear()
+    get_question_generation_service.clear()
 
 
 def test_teacher_can_save_a_human_label_and_feedback(monkeypatch, tmp_path):

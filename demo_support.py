@@ -11,6 +11,8 @@ from adaptive_policy import AdaptivePolicy
 from aws_integration import build_hint_provider, build_review_store
 from learner_store import SQLiteLearnerStore
 from question_bank import QuestionBank
+from generated_question_store import GeneratedQuestionStore
+from question_generation import build_question_generation_service
 
 BASE = Path(__file__).resolve().parent
 
@@ -34,6 +36,17 @@ def get_learner_store():
 @st.cache_resource
 def get_question_bank():
     return QuestionBank.from_dataset()
+
+
+@st.cache_resource
+def get_generated_question_store():
+    path = Path(os.environ.get("ADAPTIVE_TUTOR_GENERATED_QUESTION_DB", BASE / "data" / "generated_questions.db"))
+    return GeneratedQuestionStore(path)
+
+
+@st.cache_resource
+def get_question_generation_service():
+    return build_question_generation_service(get_question_bank(), get_generated_question_store())
 
 
 @st.cache_resource
