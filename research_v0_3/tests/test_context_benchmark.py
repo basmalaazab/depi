@@ -1,5 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
+import os
 from pathlib import Path
+import subprocess
 import sys
 from threading import Event
 
@@ -275,4 +277,93 @@ def test_concurrent_runs_cannot_reserve_the_same_output_directory(tmp_path):
 
     assert (output_dir / "results.csv").read_bytes() == b"original results"
     assert sorted(path.name for path in output_dir.iterdir()) == ["results.csv"]
+
+
+def test_separate_processes_cannot_reserve_or_overwrite_the_same_output_directory(tmp_path):
+    output_dir = tmp_path / "shared-process-benchmark"
+    child_script = r"""
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, sys.argv[1])
+import benchmark_context_models as benchmark
+
+output_dir = Path(sys.argv[2])
+role = sys.argv[3]
+print(f"READY:{os.getpid()}:{role}", flush=True)
+if sys.stdin.readline().strip() != "start":
+    raise SystemExit("parent did not release the start gate")
+
+try:
+    with benchmark.reserve_output_directory(output_dir):
+        (output_dir / "results.csv").write_bytes(role.encode("ascii"))
+        print(f"ACQUIRED:{role}", flush=True)
+        if sys.stdin.readline().strip() != "release":
+            raise SystemExit("parent did not release the reservation")
+except FileExistsError as exc:
+    print(f"REJECTED:{role}:{exc}", flush=True)
+"""
+    env = os.environ.copy()
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    processes = []
+    reader = ThreadPoolExecutor(max_workers=2)
+
+    def read_line(process, timeout=15):
+        return reader.submit(process.stdout.readline).result(timeout=timeout)
+
+    try:
+        for role in ("alpha", "beta"):
+            processes.append(subprocess.Popen(
+                [sys.executable, "-u", "-c", child_script, str(SCRIPT_DIR), str(output_dir), role],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                bufsize=1,
+                env=env,
+            ))
+
+        ready = [read_line(process) for process in processes]
+        pids = [int(line.split(":")[1]) for line in ready]
+        assert len(set(pids)) == 2
+        assert {line.rstrip().split(":")[2] for line in ready} == {"alpha", "beta"}
+
+        for process in processes:
+            process.stdin.write("start\n")
+            process.stdin.flush()
+        outcomes = [read_line(process).rstrip() for process in processes]
+
+        acquired = [line for line in outcomes if line.startswith("ACQUIRED:")]
+        rejected = [line for line in outcomes if line.startswith("REJECTED:")]
+        assert len(acquired) == 1, outcomes
+        assert len(rejected) == 1, outcomes
+
+        winner = acquired[0].split(":", 1)[1]
+        result_file = output_dir / "results.csv"
+        assert result_file.read_bytes() == winner.encode("ascii")
+
+        owner = processes[("alpha", "beta").index(winner)]
+        owner.stdin.write("release\n")
+        owner.stdin.flush()
+        assert owner.wait(timeout=10) == 0
+        loser = processes[1 - processes.index(owner)]
+        assert loser.wait(timeout=10) == 0
+        assert result_file.read_bytes() == winner.encode("ascii")
+    finally:
+        for process in processes:
+            if process.poll() is None:
+                try:
+                    process.stdin.close()
+                except (OSError, ValueError):
+                    pass
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+            for stream in (process.stdin, process.stdout, process.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
+        reader.shutdown(wait=True, cancel_futures=True)
 
