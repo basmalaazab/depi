@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from question_validation import validate_question
+
 BASE = Path(__file__).resolve().parent
 
 
@@ -205,6 +207,18 @@ class QuestionBank:
                 options = []
                 if options_raw or correct_option:
                     raise ValueError(f"reviewed written question {question_id} must not include MCQ options")
+
+            candidate = {
+                "question_id": question_id, "concept": concept, "question": prompt,
+                "correct_answer": answer, "rubric": rubric, "question_type": question_type,
+                "answer_options": options, "correct_option": correct_option or None,
+            }
+            validation_errors = validate_question(candidate, by_id.values())
+            if validation_errors:
+                raise ValueError(
+                    f"reviewed question {question_id} failed validation: "
+                    + "; ".join(validation_errors)
+                )
 
             existing = by_id.get(question_id)
             if existing is not None:
