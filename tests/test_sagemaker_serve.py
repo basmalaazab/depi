@@ -1,6 +1,7 @@
 import importlib.util
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -39,3 +40,32 @@ def test_sagemaker_health_and_invocation_contract_with_real_project_model(servin
 def test_sagemaker_rejects_invalid_invocation_payload(serving_module):
     response = serving_module.app.test_client().post("/invocations", json={"answers": []})
     assert response.status_code == 400
+
+
+def test_failed_model_class_validation_does_not_cache_partial_initialization(serving_module, monkeypatch, tmp_path):
+    model_dir = tmp_path / "model"
+    model_dir.mkdir()
+    (model_dir / "threshold.json").write_text(
+        json.dumps({"classes": ["expected-class"]}), encoding="utf-8"
+    )
+    candidate = SimpleNamespace(
+        classes_=["different-class"],
+        predict_proba=lambda answers: [[1.0] for _ in answers],
+    )
+    load_calls = []
+
+    def fake_load(path):
+        load_calls.append(path)
+        return candidate
+
+    monkeypatch.setattr(serving_module, "MODEL_DIR", model_dir)
+    monkeypatch.setattr(serving_module, "MODEL_PATH", model_dir / "calibrated_model.joblib")
+    monkeypatch.setattr(serving_module.joblib, "load", fake_load)
+
+    for _ in range(2):
+        with pytest.raises(ValueError, match="do not match"):
+            serving_module.load_model()
+        assert serving_module.MODEL is None
+        assert serving_module.CLASSES is None
+
+    assert len(load_calls) == 2
