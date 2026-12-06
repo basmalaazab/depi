@@ -122,13 +122,20 @@ class QuestionBank:
                 if not value.is_integer() or int(value) not in range(1, 6):
                     raise ValueError(f"reviewed question {question_id} needs difficulty from 1 to 5")
                 difficulty = int(value)
-            items.append({
+            candidate = {
                 "question_id": question_id, "concept": concept, "question": prompt,
                 "correct_answer": answer, "rubric": str(row["rubric"]).strip() or answer,
                 "question_type": question_type, "answer_options": answer_options,
                 "correct_option": correct_option, "difficulty": difficulty,
                 "difficulty_reviewed": reviewed, "activity_type": activity_type, "source": source,
-            })
+            }
+            validation_errors = validate_question(candidate, items)
+            if validation_errors:
+                raise ValueError(
+                    f"question-bank row {row_number + 2} failed validation: "
+                    + "; ".join(validation_errors)
+                )
+            items.append(candidate)
         return cls(items)
 
     @staticmethod
