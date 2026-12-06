@@ -1,5 +1,6 @@
 data/reviews.db
 data/reviews.db-*
+data/generated_questions.db
 data/streamlit*.log
 data/question_bank_reviewed.csv
 data/labeled_answer_intake.csv

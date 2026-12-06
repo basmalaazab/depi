@@ -241,15 +241,21 @@ Other key root files include `common.py` (shared text features), `decision_layer
 
 ## Priority 1 implementation branch
 
-The branch [priority-1-context-validation](https://github.com/basmalaazab/depi/tree/priority-1-context-validation) adds a separate question-aware research path and stricter question validation without replacing the live model:
+The branch [priority-1-context-validation](https://github.com/basmalaazab/depi/tree/priority-1-context-validation) adds question-aware research and question-authoring validation without replacing the live model:
 
-- `context_features.py` serializes concept, question, and student answer with explicit boundaries.
-- `train_contextual.py` benchmarks LinearSVC, Logistic Regression, and Random Forest on the same `base_id`-grouped split and produces validation/test metrics, unseen-question metrics, per-class results, a confusion matrix, and a research-only candidate artifact.
-- `train_contextual_dl.py` adds CNN and BiLSTM contextual candidates with vocabulary fitted on training data only.
-- `question_validation.py` checks generated/reviewed question structure, required fields, duplicate prompts, MCQ options, and answer-key consistency. Passing structural checks does not establish pedagogical correctness; approval remains pending teacher review.
-- `question_bank.py` now applies these checks before accepting teacher-reviewed additions.
-- `data/taxonomy_review_template.csv` provides a review workflow for taxonomy expansion. New labels are not added to the live classifier until their definitions, boundaries, examples, and labelled evidence are reviewed.
+- `priority1_experiments.py` compares five classifiers across answer-only, question+answer, concept+answer, and question+concept+answer inputs using identical `base_id`-grouped train/validation/test rows. It writes metrics, per-class reports, confusion matrices, predictions, training times, complexity estimates, unseen-question transfer, and paired group-bootstrap intervals to `results/priority1/`.
+- `context_features.py` preserves row alignment and rejects missing selected fields. TF-IDF and neural vocabularies are fitted on training data only.
+- `priority1_dataset_audit.py` audits active data and the separate research data. The 6,600-row `research_v0_3` corpus is procedural synthetic data, is pending human review, and is not used in the benchmark.
+- `question_generation.py` adds an opt-in Bedrock draft-generation flow in the Teacher dashboard. Deterministic schema, source-answer, key-point, rubric, difficulty, duplicate, and MCQ checks run before a draft enters the local pending-review queue. The semantic check is an additional signal; a named teacher must verify and approve each draft before it enters the reviewed question bank.
+- `question_validation.py` rejects malformed or unsupported drafts and leaves generated content pending by default. Automated checks do not prove pedagogical correctness.
+- `data/taxonomy_review_template.csv` remains an unfilled SME review workflow. No new labels were invented or added to the live classifier.
 
-Run the contextual ML experiment with `python train_contextual.py`; run the optional TensorFlow experiment with `python train_contextual_dl.py` after installing `requirements-dl.txt`. Results are written under `results/contextual/`. These are candidate experiments; the active calibrated artifact and threshold remain unchanged until a separate calibration, safety evaluation, and explicit promotion.
+Run the complete Priority 1 experiments after installing `requirements-dl.txt`:
 
-Existing answer-only benchmark results are documented in [PRIORITY_1_IMPLEMENTATION.md](PRIORITY_1_IMPLEMENTATION.md). They are historical offline results, not a fresh contextual benchmark or live-student performance.
+```powershell
+python priority1_dataset_audit.py
+python priority1_experiments.py
+python -m pytest -q
+```
+
+The older `train_contextual.py` and `train_contextual_dl.py` remain available as separate research candidates. All Priority 1 artifacts are separate from the production model and threshold. Read [PRIORITY_1_FINAL_REPORT.md](PRIORITY_1_FINAL_REPORT.md) for newly executed metrics, dataset audit findings, limitations, and test results; [PRIORITY_1_IMPLEMENTATION.md](PRIORITY_1_IMPLEMENTATION.md) has concise reproduction instructions. The active dataset has project-authored/curated provenance labels, not verified classroom provenance; report these as controlled project-data metrics, not real-student performance.
