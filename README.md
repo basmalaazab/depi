@@ -19,7 +19,7 @@ Gemini is optional; it requires its extra dependencies and a local API key. In t
 ## How the active demo works
 
 1. The student chooses a question from the current question bank or writes a custom question, then submits an answer.
-2. The question and answer are saved to the learner history. **The classifier receives the answer text only**; it does not use the question, concept, previous attempts, or student profile as model features.
+2. The question and answer are saved to the learner history. **The currently deployed classifier receives answer text only**; the question-aware training scripts are research candidates and are not promoted to the live inference path.
 3. A vocabulary and explicit-uncertainty guard sends obvious out-of-domain or uncertain answers to review. This is a limited input check, not a semantic check that the answer addresses the question.
 4. The calibrated model and fixed threshold policy return one of three outcomes:
    - `accept_correct`: confident prediction that the answer is correct;
@@ -237,3 +237,19 @@ Other key root files include `common.py` (shared text features), `decision_layer
 - Never commit AWS credentials, `.aws` files, `.streamlit/secrets.toml`, real student IDs, or access tokens.
 - The local dashboard's student ID is only a demo profile key, not authentication. The API uses IAM for callers but does not bind the supplied learner ID to an authenticated identity.
 - This repository currently has no `LICENSE` file. Confirm redistribution rights for the merged code, data, model artifacts, and upstream research snapshot before assigning a public license.
+
+
+## Priority 1 implementation branch
+
+The branch [priority-1-context-validation](https://github.com/basmalaazab/depi/tree/priority-1-context-validation) adds a separate question-aware research path and stricter question validation without replacing the live model:
+
+- `context_features.py` serializes concept, question, and student answer with explicit boundaries.
+- `train_contextual.py` benchmarks LinearSVC, Logistic Regression, and Random Forest on the same `base_id`-grouped split and produces validation/test metrics, unseen-question metrics, per-class results, a confusion matrix, and a research-only candidate artifact.
+- `train_contextual_dl.py` adds CNN and BiLSTM contextual candidates with vocabulary fitted on training data only.
+- `question_validation.py` checks generated/reviewed question structure, required fields, duplicate prompts, MCQ options, and answer-key consistency. Passing structural checks does not establish pedagogical correctness; approval remains pending teacher review.
+- `question_bank.py` now applies these checks before accepting teacher-reviewed additions.
+- `data/taxonomy_review_template.csv` provides a review workflow for taxonomy expansion. New labels are not added to the live classifier until their definitions, boundaries, examples, and labelled evidence are reviewed.
+
+Run the contextual ML experiment with `python train_contextual.py`; run the optional TensorFlow experiment with `python train_contextual_dl.py` after installing `requirements-dl.txt`. Results are written under `results/contextual/`. These are candidate experiments; the active calibrated artifact and threshold remain unchanged until a separate calibration, safety evaluation, and explicit promotion.
+
+Existing answer-only benchmark results are documented in [PRIORITY_1_IMPLEMENTATION.md](PRIORITY_1_IMPLEMENTATION.md). They are historical offline results, not a fresh contextual benchmark or live-student performance.
