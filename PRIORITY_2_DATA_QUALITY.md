@@ -33,9 +33,15 @@ C:\Users\ADMIN\anaconda3\python.exe verify_priority1_artifacts.py
 
 C:\Users\ADMIN\anaconda3\python.exe -m pytest -q
   Collection stopped with 1 error: boto3 is not installed in the available Anaconda environment.
+
+GitHub Actions run #9 on commit 91bf99a5e225476fdbb32a2965b60f64aee4266e
+  Complete suite: 156 passed, 0 failed, 0 skipped in 8.64s.
+  Priority 1 artifact verifier: success; 23 artifacts verified, production and both sklearn research models loaded and predicted.
+  Saved metrics, per-class reports, and confusion matrices matched saved prediction rows.
+  Workflow: https://github.com/basmalaazab/depi/actions/runs/47678070107
 ```
 
-The artifact verifier emitted scikit-learn `InconsistentVersionWarning` because this workstation's Anaconda environment has scikit-learn 1.5.1 while the serialized artifacts were written with 1.8.0. The verifier did load and predict, but this workstation is not version-matched. Attempts to prepare an isolated environment could not finish downloading dependencies from the package host. The complete suite therefore still needs a version-matched CI run; no full-suite pass is claimed here.
+The local artifact verifier emitted scikit-learn `InconsistentVersionWarning` because this workstation's Anaconda environment has scikit-learn 1.5.1 while the serialized artifacts were written with 1.8.0. It did load and predict, but the local environment is not version-matched. The full suite and artifact verifier passed in GitHub Actions with the repository dependencies on Python 3.11.18.
 
 ## Limitations and next step
 
