@@ -151,4 +151,23 @@ The project test suite includes the existing student/teacher workflow coverage a
 
 ## Files / artifacts
 
-Implementation files are `context_features.py`, `priority1_experiments.py`, `priority1_dataset_audit.py`, `question_validation.py`, `question_generation.py`, `generated_question_store.py`, `demo_support.py`, `app_pages/teacher.py`, and `.gitignore`. Tests are in `tests/test_context_features.py`, `tests/test_question_validation.py`, `tests/test_question_generation_workflow.py`, and `tests/test_demo_app.py`. `README.md` and `PRIORITY_1_IMPLEMENTATION.md` document usage and boundaries. Machine-readable reports, predictions, model candidate, configs, and audit outputs are in `results/priority1/`.
+Implementation files are `context_features.py`, `priority1_experiments.py`, `priority1_dataset_audit.py`, `experiment_utils.py`, `question_validation.py`, `question_generation.py`, `generated_question_store.py`, `verify_priority1_artifacts.py`, `demo_support.py`, `app_pages/teacher.py`, `.github/workflows/priority1-ci.yml`, and `.gitignore`. Tests are in `tests/test_context_features.py`, `tests/test_contextual_training.py`, `tests/test_question_validation.py`, `tests/test_question_generation_workflow.py`, and `tests/test_demo_app.py`. `README.md` and `PRIORITY_1_IMPLEMENTATION.md` document usage and boundaries. Machine-readable reports, predictions, model candidate, configs, and audit outputs are in `results/priority1/`.
+
+## Final engineering verification
+
+Run after the Priority 1 implementation and regression fixes:
+
+```text
+python -m pytest -q                  -> 152 passed, 0 failed, 0 skipped (11.30s)
+python verify_priority1_artifacts.py -> 22 required artifacts present/non-empty; both sklearn candidates load and predict; saved primary and unseen metrics and confusion matrices match the prediction rows
+PyYAML parsed .github/workflows/priority1-ci.yml successfully
+git diff --check                     -> no whitespace errors
+```
+
+The verification found a real defect in the older `train_contextual.py`: unseen-question evaluation reused and refit the same classifier instance held by the selected contextual pipeline. The saved vectorizer then produced 7,579 features while its saved LinearSVC expected 6,416, so the candidate loaded but could not predict. The transfer path now clones the classifier before fitting. I deliberately reran `python train_contextual.py`; the benchmark, per-class, and confusion-matrix metrics stayed unchanged, the selected candidate can now predict, and `results/contextual/run_metadata.json` records the artifact-integrity correction. Added `tests/test_contextual_training.py` to guard against this mutation bug and `verify_priority1_artifacts.py` to verify model loading/prediction and metric consistency.
+
+GitHub Actions is configured at `.github/workflows/priority1-ci.yml` for pull requests to `main` and pushes to `priority-1-context-validation`. It installs the project/test dependencies and PyYAML, runs the complete test suite, then verifies saved artifacts. The YAML was parsed locally, but remote Actions execution is **pending** until GitHub runs the pushed workflow; no remote CI result is claimed.
+
+The production LinearSVC and decision policy were not replaced. The 6,600 synthetic `research_v0_3` rows were excluded from training and evaluation. No live Bedrock request was run, so its real-service behavior remains unverified. The experiment and dataset limitations above still apply.
+
+The repository's PR description could not be edited from this environment: Git push access was available, but no authenticated GitHub PR-editing tool or GitHub CLI was installed. PR #1 therefore still needs its description reconciled before merge; the implementation and verification summary in this report is ready to copy into it. No merge was performed.

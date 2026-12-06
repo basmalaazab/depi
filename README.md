@@ -256,6 +256,7 @@ Run the complete Priority 1 experiments after installing `requirements-dl.txt`:
 python priority1_dataset_audit.py
 python priority1_experiments.py
 python -m pytest -q
+python verify_priority1_artifacts.py
 ```
 
-The older `train_contextual.py` and `train_contextual_dl.py` remain available as separate research candidates. All Priority 1 artifacts are separate from the production model and threshold. Read [PRIORITY_1_FINAL_REPORT.md](PRIORITY_1_FINAL_REPORT.md) for newly executed metrics, dataset audit findings, limitations, and test results; [PRIORITY_1_IMPLEMENTATION.md](PRIORITY_1_IMPLEMENTATION.md) has concise reproduction instructions. The active dataset has project-authored/curated provenance labels, not verified classroom provenance; report these as controlled project-data metrics, not real-student performance.
+The older `train_contextual.py` and `train_contextual_dl.py` remain available as separate research candidates. All Priority 1 artifacts are separate from the production model and threshold. [Priority 1 CI](.github/workflows/priority1-ci.yml) runs the complete test suite and saved-artifact verifier on pull requests to `main` and pushes to this branch. Read [PRIORITY_1_FINAL_REPORT.md](PRIORITY_1_FINAL_REPORT.md) for newly executed metrics, dataset audit findings, limitations, and test results; [PRIORITY_1_IMPLEMENTATION.md](PRIORITY_1_IMPLEMENTATION.md) has concise reproduction instructions. The active dataset has project-authored/curated provenance labels, not verified classroom provenance; report these as controlled project-data metrics, not real-student performance.

@@ -23,5 +23,6 @@
     "student_answer"
   ],
   "selected_by": "validation_macro_f1",
-  "production_model_replaced": false
+  "production_model_replaced": false,
+  "artifact_integrity_fix": "clone classifier before unseen-question refits"
 }

@@ -19,6 +19,7 @@ from sklearn.svm import LinearSVC
 
 from common import features
 from context_features import contextual_inputs
+from experiment_utils import unseen_candidate_pipeline
 
 BASE = Path(__file__).resolve().parent
 SEED = 42
@@ -95,7 +96,9 @@ for name, estimator in models.items():
         te = np.where(qnum.eq(test_suffix).to_numpy())[0]
         if not len(tr) or not len(te):
             continue
-        candidate = Pipeline([("feat", features()), ("clf", estimator)])
+        # The same estimators were already fitted for the held-out benchmark.
+        # Never refit that object: best_pipe below retains the selected pipeline.
+        candidate = unseen_candidate_pipeline(estimator)
         candidate.fit([X[i] for i in tr], y[tr])
         pred = candidate.predict([X[i] for i in te])
         fold_scores.append({
@@ -117,6 +120,7 @@ joblib.dump(best_pipe, OUT / "best_contextual_candidate.joblib")
     "train_rows": len(train_idx), "validation_rows": len(val_idx), "test_rows": len(test_idx),
     "split_unit": "base_id", "input_fields": ["concept", "question", "student_answer"],
     "selected_by": "validation_macro_f1", "production_model_replaced": False,
+    "artifact_integrity_fix": "clone classifier before unseen-question refits",
 }, indent=2), encoding="utf-8")
 print(results.to_string(index=False))
 print(f"Best candidate: {best_name}; artifacts: {OUT}")
