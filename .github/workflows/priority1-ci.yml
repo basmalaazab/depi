@@ -26,5 +26,8 @@ jobs:
         run: python -m pip install -r requirements.txt PyYAML
       - name: Run complete test suite
         run: python -m pytest -q
+      - name: Run context benchmark tests
+        run: python -m pytest research_v0_3/tests/test_context_benchmark.py -q
       - name: Verify saved Priority 1 artifacts
         run: python verify_priority1_artifacts.py
+
